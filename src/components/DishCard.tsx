@@ -1,0 +1,88 @@
+import { useState } from 'react'
+import { Plus, Share2, AlertTriangle, Flame } from 'lucide-react'
+import type { MenuItem } from '@/lib/types'
+import { fromPrice, isOrderable } from '@/lib/data'
+import { priceLabel } from '@/lib/format'
+import { DishPlaceholder } from './Logo'
+import { DishOptionsModal } from './DishOptionsModal'
+
+export function AllergenList({ item, compact = false }: { item: MenuItem; compact?: boolean }) {
+  if (!item.allergens_verified) {
+    return (
+      <p className={`flex items-start gap-1.5 text-amber-800 ${compact ? 'text-xs' : 'text-sm'}`}>
+        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <span>Allergen information is being confirmed. Please contact us before ordering if you have an allergy.</span>
+      </p>
+    )
+  }
+  const contains = item.item_allergens.filter((a) => a.presence === 'contains').map((a) => a.allergens?.name).filter(Boolean)
+  const may = item.item_allergens.filter((a) => a.presence === 'may_contain').map((a) => a.allergens?.name).filter(Boolean)
+  return (
+    <div className={compact ? 'text-xs' : 'text-sm'}>
+      <p className="text-ink/75"><span className="font-semibold text-emerald-900">Allergens:</span> {contains.length ? contains.join(', ') : 'None of the 14 major allergens'}</p>
+      {may.length > 0 && <p className="text-ink/60">May contain: {may.join(', ')}</p>}
+      {item.allergen_notes && !compact && <p className="mt-1 text-ink/60">{item.allergen_notes}</p>}
+    </div>
+  )
+}
+
+export function DietaryChips({ item }: { item: MenuItem }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {item.dietary_verified && item.dietary_labels.map((l) => (
+        <span key={l} className="chip bg-emerald-100 text-emerald-800">{l}</span>
+      ))}
+      {item.spice_level ? (
+        <span className="chip bg-red-50 text-chilli" title={`Spice level ${item.spice_level} of 3`}>
+          {Array.from({ length: item.spice_level }).map((_, i) => <Flame key={i} className="h-3 w-3" />)}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+export function DishCard({ item, orderingOpen }: { item: MenuItem; orderingOpen: boolean }) {
+  const [open, setOpen] = useState(false)
+  const price = fromPrice(item)
+  const orderable = orderingOpen && isOrderable(item)
+  const hasOptions = item.item_variants.some((v) => v.is_available) || item.item_extras.some((e) => e.is_available)
+
+  async function share() {
+    const url = `${window.location.origin}/menu#${item.slug}`
+    const data = { title: `${item.name} | Taste of Serendip`, text: `${item.name} from Taste of Serendip, Glasgow`, url }
+    if (navigator.share) { try { await navigator.share(data) } catch { /* cancelled */ } }
+    else { await navigator.clipboard.writeText(url); alert('Link copied') }
+  }
+
+  return (
+    <article id={item.slug} className="card group flex flex-col overflow-hidden scroll-mt-28">
+      <div className="relative aspect-[4/3] overflow-hidden">
+        {item.image_url
+          ? <img src={item.image_url} alt={item.name} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+          : <DishPlaceholder name={item.name} className="h-full w-full" />}
+        {!item.is_available && <span className="absolute left-3 top-3 chip bg-ink/80 text-white">Currently unavailable</span>}
+        <button onClick={share} className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white/85 text-emerald-900 opacity-90 hover:opacity-100" aria-label={`Share ${item.name}`}>
+          <Share2 className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="font-display text-xl font-semibold leading-tight text-emerald-900">{item.name}</h3>
+          <p className={`shrink-0 text-right font-semibold ${price === null ? 'text-xs italic text-ink/50' : 'text-emerald-800'}`}>
+            {price !== null && item.item_variants.length > 1 ? 'from ' : ''}{priceLabel(price)}
+          </p>
+        </div>
+        <p className="mt-1.5 text-sm leading-relaxed text-ink/70">{item.description || <span className="italic text-ink/45">Description coming soon.</span>}</p>
+        <div className="mt-3"><DietaryChips item={item} /></div>
+        <div className="mt-3 border-t border-emerald-900/10 pt-3"><AllergenList item={item} compact /></div>
+        <div className="mt-auto pt-4">
+          <button disabled={!orderable} onClick={() => setOpen(true)} className="btn-primary w-full">
+            <Plus className="h-4 w-4" />
+            {!orderingOpen ? 'Ordering opens soon' : !item.is_available ? 'Unavailable' : price === null ? 'Coming soon' : hasOptions ? 'Choose options' : 'Add to Basket'}
+          </button>
+        </div>
+      </div>
+      {open && <DishOptionsModal item={item} onClose={() => setOpen(false)} />}
+    </article>
+  )
+}
