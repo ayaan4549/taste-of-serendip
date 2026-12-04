@@ -5,7 +5,7 @@
 Website and online ordering platform for Taste of Serendip, a Sri Lankan cloud kitchen in Glasgow.
 Powered by GNEI AI Labs Ltd.
 
-- **Website:** React + TypeScript + Vite + Tailwind CSS, hosted on Netlify
+- **Website:** React + TypeScript + Vite + Tailwind CSS, hosted on Cloudflare Pages (https://taste-of-serendip.pages.dev)
 - **Database, login, photo storage:** Supabase (project `taste-of-serendip`, London region)
 - **Payments:** Stripe Checkout (GBP), confirmed only by verified Stripe webhooks
 - **Emails:** Resend (optional until a domain is set up)
@@ -68,7 +68,7 @@ Tip: in Supabase → Authentication → Sign In / Providers, turn **off** "Allow
 4. Supabase dashboard → **Edge Functions → Secrets**, add:
    - `STRIPE_SECRET_KEY` = `sk_test_…`
    - `STRIPE_WEBHOOK_SECRET` = `whsec_…`
-   - `SITE_URL` = your site address, e.g. `https://taste-of-serendip.netlify.app`
+   - `SITE_URL` = your site address, e.g. `https://taste-of-serendip.pages.dev`
 
 **Going live:** complete Stripe account activation for the business, then repeat steps 2–4 with the **live** secret key and a live webhook endpoint. Do a real £1 test order and refund it.
 
@@ -78,15 +78,15 @@ Tip: in Supabase → Authentication → Sign In / Providers, turn **off** "Allow
 
 Until then, orders still work and customers see their confirmation page and tracking. Only the email is skipped.
 
-### 5. Netlify
-Already connected to GitHub `ayaan4549/taste-of-serendip`; every push to `main` redeploys.
-Environment variables (Netlify → Project configuration → Environment variables):
+### 5. Hosting (Cloudflare Pages)
+Cloudflare Pages project `taste-of-serendip` is connected to GitHub `ayaan4549/taste-of-serendip`; every push to `main` redeploys.
+Build command `npm run build`, output folder `dist`. Environment variables (Cloudflare → Workers & Pages → taste-of-serendip → Settings → Variables), plus `NODE_VERSION` = `22`:
 - `VITE_SUPABASE_URL` = `https://axnmvzpmofhmjlzszhqy.supabase.co`
 - `VITE_SUPABASE_PUBLISHABLE_KEY` = the publishable key from Supabase → Settings → API Keys
 
-`netlify.toml` sets the build (`npm run build` → `dist`), SPA routing and security headers.
+`public/_redirects` handles page routing and `public/_headers` sets security headers. (`netlify.toml` is kept only in case you move back to Netlify; the site was moved off Netlify after its free credits ran out.)
 
-**Custom domain:** Netlify → Domain management → Add a domain, then update `SITE_URL` in Supabase secrets.
+**Custom domain:** Cloudflare → Workers & Pages → taste-of-serendip → Custom domains, then update `SITE_URL` in Supabase secrets.
 
 ### 6. Local development
 ```bash
