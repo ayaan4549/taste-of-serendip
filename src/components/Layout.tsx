@@ -66,7 +66,7 @@ function Header() {
   const count = useCart((s) => cartCount(s.lines))
   const openCart = useCart((s) => s.open)
   const location = useLocation()
-  useEffect(() => setOpen(false), [location.pathname])
+  useEffect(() => { setOpen(false) }, [location.pathname])
 
   return (
     <header className="sticky top-0 z-40 border-b border-emerald-900/10 bg-cream-100/95 backdrop-blur no-print">
@@ -174,7 +174,7 @@ function OrderingBanner() {
 
 export function Layout() {
   const { pathname } = useLocation()
-  useEffect(() => window.scrollTo(0, 0), [pathname])
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   return (
     <div className="flex min-h-screen flex-col">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2">Skip to content</a>

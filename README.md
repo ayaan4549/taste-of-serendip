@@ -1,32 +1,157 @@
-# React + TypeScript + Vite
+# Taste of Serendip
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+**One Island. Many Cultures. One Unforgettable Food Journey.**
 
-Currently, two official plugins are available:
+Website and online ordering platform for Taste of Serendip, a Sri Lankan cloud kitchen in Glasgow.
+Powered by GNEI AI Labs Ltd.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Website:** React + TypeScript + Vite + Tailwind CSS, hosted on Netlify
+- **Database, login, photo storage:** Supabase (project `taste-of-serendip`, London region)
+- **Payments:** Stripe Checkout (GBP), confirmed only by verified Stripe webhooks
+- **Emails:** Resend (optional until a domain is set up)
 
-## React Compiler
+---
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## What's included
 
-## Expanding the Oxlint configuration
+| Area | Where |
+| --- | --- |
+| Public site: Home, Menu, Order Online, Our Story, Heritage, Delivery & Collection, Contact, FAQ, Allergens, Privacy, Terms, Refunds | `src/pages` |
+| Basket (saved in the browser), dish options, portions, extras, instructions | `src/store/cart.ts`, `src/components` |
+| Guest checkout, collection or delivery, postcode check, time slots, discount codes | `src/pages/Checkout.tsx` |
+| Server-side pricing, slot checks, order creation, Stripe session | `supabase/functions/checkout` |
+| Payment confirmation (the only place an order becomes "paid") | `supabase/functions/stripe-webhook` |
+| Customer order tracking (order number + email or private link) | `supabase/functions/track-order` |
+| Staff refunds through Stripe | `supabase/functions/admin-refund` |
+| Admin dashboard at `/admin` | `src/admin` |
+| Database tables, security rules, menu seed | `supabase/migrations` |
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+### Security design
+- Browsers only ever get the **publishable** Supabase key. Secret keys (Stripe secret, webhook secret, Resend key, Supabase service role) live only in Supabase Edge Function secrets.
+- **Row Level Security** is on for every table. Customers cannot read orders at all from the browser. Guests see their own order only via `track-order`, which needs the order number **plus** the email used, or the private token in the confirmation link.
+- Only users with the `admin` role can change the menu, prices, delivery rules, settings and discount codes. `staff` users can view and update orders.
+- Prices are recalculated on the server from the database for every quote and order. Prices sent by the browser are ignored.
+- An order is marked **paid** only when Stripe's signed webhook confirms it and the amount matches. Reaching the success page does nothing on its own.
+- Each checkout has an idempotency key, so double-clicks or refreshes never create duplicate orders or duplicate Stripe sessions.
+- Card details never touch this system (Stripe-hosted checkout).
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+---
+
+## Setup guide
+
+### 1. Supabase (already done)
+The project `taste-of-serendip` (ref `axnmvzpmofhmjlzszhqy`, region eu-west-2) has all migrations and the four edge functions deployed.
+
+To recreate it elsewhere: create a Supabase project, run each file in `supabase/migrations` in order (SQL editor or `supabase db push`), then deploy the functions in `supabase/functions` with `verify_jwt = false` (each function does its own checks).
+
+### 2. Create the first admin account
+1. Supabase dashboard → **Authentication → Users → Add user → Create new user**. Enter your email and a strong password and tick **Auto confirm user**.
+2. Supabase dashboard → **SQL Editor**, run (with your email):
+   ```sql
+   insert into public.user_roles (user_id, role)
+   select id, 'admin' from auth.users where email = 'you@example.com';
+   ```
+3. Go to `https://<your-site>/admin` and sign in.
+
+For kitchen staff who should only manage orders, use `'staff'` instead of `'admin'`.
+
+Tip: in Supabase → Authentication → Sign In / Providers, turn **off** "Allow new users to sign up". Customers never need accounts, and this stops strangers creating logins.
+
+### 3. Stripe
+1. In Stripe, create a **sandbox** (test mode) for Taste of Serendip.
+2. **Developers → API keys**: copy the **Secret key** (`sk_test_…`).
+3. **Developers → Webhooks → Add endpoint**:
+   - URL: `https://axnmvzpmofhmjlzszhqy.supabase.co/functions/v1/stripe-webhook`
+   - Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`
+   - Copy the **Signing secret** (`whsec_…`).
+4. Supabase dashboard → **Edge Functions → Secrets**, add:
+   - `STRIPE_SECRET_KEY` = `sk_test_…`
+   - `STRIPE_WEBHOOK_SECRET` = `whsec_…`
+   - `SITE_URL` = your site address, e.g. `https://taste-of-serendip.netlify.app`
+
+**Going live:** complete Stripe account activation for the business, then repeat steps 2–4 with the **live** secret key and a live webhook endpoint. Do a real £1 test order and refund it.
+
+### 4. Confirmation emails (Resend)
+1. Create a free account at resend.com and verify your domain (this needs a domain you own).
+2. Add Supabase secrets: `RESEND_API_KEY` and `EMAIL_FROM`, e.g. `Taste of Serendip <orders@yourdomain.co.uk>`.
+
+Until then, orders still work and customers see their confirmation page and tracking. Only the email is skipped.
+
+### 5. Netlify
+Already connected to GitHub `ayaan4549/taste-of-serendip`; every push to `main` redeploys.
+Environment variables (Netlify → Project configuration → Environment variables):
+- `VITE_SUPABASE_URL` = `https://axnmvzpmofhmjlzszhqy.supabase.co`
+- `VITE_SUPABASE_PUBLISHABLE_KEY` = the publishable key from Supabase → Settings → API Keys
+
+`netlify.toml` sets the build (`npm run build` → `dist`), SPA routing and security headers.
+
+**Custom domain:** Netlify → Domain management → Add a domain, then update `SITE_URL` in Supabase secrets.
+
+### 6. Local development
+```bash
+cp .env.example .env    # fill in the two VITE_ values
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+---
+
+## Before you open: owner checklist
+In `/admin`:
+1. **Menu:** add a price, description, photo and allergens to each dish, and tick the "verified" boxes only after checking recipes and supplier labels. Dishes without a price show "Price to be confirmed" and can't be ordered.
+2. **Opening Hours:** set your days and times (all days start closed).
+3. **Delivery & Slots:** add delivery areas (postcode districts like `G3, G11`), fees and minimums, then create collection and delivery time slots.
+4. **Settings:** contact details, WhatsApp number, social links, homepage photo. Add the halal statement only once ingredients, suppliers and preparation are verified.
+5. **Pages & Reviews:** rewrite Our Story, review the Heritage page, and have the Privacy, Terms and Refund drafts checked. Add your legal business name and address.
+6. **Opening Hours → Accept online orders:** switch on when ready.
+
+Also outside the website:
+- Register the food business with Glasgow City Council at least 28 days before trading.
+- Register with the ICO (data protection fee) if required for your business.
+
+---
+
+## Testing checklist
+
+Use Stripe test card `4242 4242 4242 4242`, any future expiry date, any CVC and any postcode.
+
+**Menu and basket**
+- [ ] Menu loads on mobile and desktop; category chips jump to sections; search filters dishes
+- [ ] Dishes with no price show "Price to be confirmed" and cannot be added
+- [ ] Unverified allergens show the "being confirmed" warning
+- [ ] Portion size, extras, quantity and instructions are added correctly; basket count updates
+- [ ] Basket survives a page refresh; quantities can be changed and items removed
+
+**Checkout**
+- [ ] With ordering paused, checkout explains and blocks ordering
+- [ ] Postcode outside the delivery areas shows "we don't deliver" and offers collection
+- [ ] Postcode inside an area shows the fee; minimum order is enforced
+- [ ] Only future slots appear (respecting preparation time, opening hours, holidays); full slots are disabled
+- [ ] Valid, expired, used-up and minimum-order discount codes behave correctly
+- [ ] Total = items + extras − discount + delivery
+
+**Payments**
+- [ ] Card payment → Stripe → back to confirmation, which shows "Confirming…" then "Thank you" once the webhook arrives
+- [ ] Cancel on the Stripe page → back to checkout with the basket intact; order stays unpaid and is cancelled when the session expires (about 30 minutes)
+- [ ] Declined card `4000 0000 0000 0002` → no paid order
+- [ ] Double-clicking "Pay" creates only one order
+- [ ] Order in Supabase shows `payment_status = paid` and a row in `payments` with the Stripe reference
+- [ ] Pay on collection (if enabled) creates an order straight away
+
+**Orders and admin**
+- [ ] New paid order appears on the admin Overview within 20 seconds with the alert
+- [ ] Accept → Preparing → Ready / Out for delivery → Completed; customer tracking page updates
+- [ ] Reject/cancel works; Refund issues a Stripe refund and the order becomes Refunded
+- [ ] Kitchen ticket prints cleanly
+- [ ] Search by order number and filter by date/status work
+- [ ] Reports show daily/weekly/monthly sales, best sellers, collection vs delivery
+
+**Security**
+- [ ] Signed-out visitors cannot open `/admin` pages or read orders (try the Supabase REST URL with the publishable key: `orders` returns nothing)
+- [ ] Order tracking with the right order number but wrong email returns "not found"
+- [ ] A staff account cannot see Menu, Settings or Promotions
+- [ ] No secret keys appear in the website's JavaScript files
+
+**Accessibility and performance**
+- [ ] All forms work with keyboard only; focus outlines visible
+- [ ] Lighthouse mobile score checked after adding real photos (compress photos to under ~300 KB)
