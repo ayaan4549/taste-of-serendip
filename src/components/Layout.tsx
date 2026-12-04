@@ -116,7 +116,7 @@ function Footer() {
       <div className="border-pattern opacity-60" />
       <div className="container-x grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <Logo light />
+          <Logo light size="lg" />
           <p className="mt-4 text-sm text-cream-200/80">One Island. Many Cultures. One Unforgettable Food Journey.</p>
           <SocialLinks className="mt-5" />
         </div>

@@ -4,7 +4,6 @@ import { useMenu, useReviews, useSettings } from '@/lib/data'
 import { DishCard } from '@/components/DishCard'
 import { OpeningHoursList } from '@/components/OpeningHours'
 import { SocialLinks } from '@/components/Layout'
-import { LogoMark } from '@/components/Logo'
 import { useSeo } from '@/components/Seo'
 
 const FEATURED_CATEGORIES = [
@@ -43,8 +42,13 @@ export default function Home() {
           </div>
           <div className="hidden justify-center lg:flex">
             <div className="relative">
-              <div className="absolute inset-0 rounded-full bg-gold-500/20 blur-3xl" />
-              <LogoMark className="relative h-80 w-80 drop-shadow-2xl" />
+              <div className="absolute inset-0 rounded-full bg-gold-500/25 blur-3xl" />
+              <div className="relative flex h-[26rem] w-[26rem] items-center justify-center rounded-full bg-cream-50 shadow-2xl ring-4 ring-gold-400/70">
+                <picture>
+                  <source srcSet="/logo-hero.webp" type="image/webp" />
+                  <img src="/logo-hero.png" alt="Taste of Serendip logo" width={720} height={574} className="w-[21rem]" />
+                </picture>
+              </div>
             </div>
           </div>
         </div>
