@@ -194,9 +194,10 @@ export function ContentAdmin() {
   return (
     <div>
       <PageHeader title="Pages & Reviews" />
-      <h2 className="mb-3 font-display text-2xl font-semibold text-emerald-900">Website pages</h2>
+      <h2 className="mb-1 font-display text-2xl font-semibold text-emerald-900">Website pages</h2>
+      <p className="mb-3 text-sm text-ink/60">Our Story and the food heritage content are edited under <a href="/admin/story" className="underline">Our Story</a>.</p>
       <div className="card mb-8 divide-y divide-emerald-900/5">
-        {pages.map((p) => (
+        {pages.filter((p) => p.slug !== 'our-story' && p.slug !== 'heritage').map((p) => (
           <div key={p.slug} className="flex items-center justify-between gap-3 p-3">
             <div><p className="font-medium">{p.title}</p><p className="text-xs text-ink/50">Updated {new Date(p.updated_at).toLocaleDateString('en-GB')}{p.body.includes('DRAFT') || p.body.includes('[Owner') ? <span className="ml-2 text-amber-700">Needs your review</span> : null}</p></div>
             <button onClick={() => setEditPage(p)} className="btn-outline py-2">Edit</button>

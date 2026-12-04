@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { NavLink, Outlet, Link } from 'react-router-dom'
-import { LayoutDashboard, ClipboardList, UtensilsCrossed, Truck, Clock, Tag, BarChart3, Settings, FileText, LogOut, Menu as MenuIcon, X } from 'lucide-react'
+import { LayoutDashboard, ClipboardList, UtensilsCrossed, Truck, Clock, Tag, BarChart3, Settings, FileText, BookOpen, LogOut, Menu as MenuIcon, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Logo } from '@/components/Logo'
 import { useAdminSession } from './shared'
@@ -13,6 +13,7 @@ const NAV = [
   { to: '/admin/hours', label: 'Opening Hours', Icon: Clock, adminOnly: true },
   { to: '/admin/promotions', label: 'Promotions', Icon: Tag, adminOnly: true },
   { to: '/admin/reports', label: 'Reports', Icon: BarChart3 },
+  { to: '/admin/story', label: 'Our Story', Icon: BookOpen, adminOnly: true },
   { to: '/admin/content', label: 'Pages & Reviews', Icon: FileText, adminOnly: true },
   { to: '/admin/settings', label: 'Settings', Icon: Settings, adminOnly: true },
 ]
