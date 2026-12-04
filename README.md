@@ -23,6 +23,7 @@ Powered by GNEI AI Labs Ltd.
 | Payment confirmation (the only place an order becomes "paid") | `supabase/functions/stripe-webhook` |
 | Customer order tracking (order number + email or private link) | `supabase/functions/track-order` |
 | Staff refunds through Stripe | `supabase/functions/admin-refund` |
+| Our Story (`/our-story`) and Sri Lankan Food Heritage (`/heritage`): editorial pages built from editable sections | `src/pages/StoryPage.tsx`, admin: `src/admin/StoryAdmin.tsx` |
 | Admin dashboard at `/admin` | `src/admin` |
 | Database tables, security rules, menu seed | `supabase/migrations` |
 
@@ -102,8 +103,9 @@ In `/admin`:
 2. **Opening Hours:** set your days and times (all days start closed).
 3. **Delivery & Slots:** add delivery areas (postcode districts like `G3, G11`), fees and minimums, then create collection and delivery time slots.
 4. **Settings:** contact details, WhatsApp number, social links, homepage photo. Add the halal statement only once ingredients, suppliers and preparation are verified.
-5. **Pages & Reviews:** rewrite Our Story, review the Heritage page, and have the Privacy, Terms and Refund drafts checked. Add your legal business name and address.
-6. **Opening Hours → Accept online orders:** switch on when ready.
+5. **Our Story:** write your own story, upload a hero photo of Sri Lanka and food photos (pittu, babath curry, string hoppers, kottu, lamprais, rice and curry, watalappam, coconut toffee), and review every heritage section and its history label. Use only photos you own or have licensed.
+6. **Pages & Reviews:** and have the Privacy, Terms and Refund drafts checked. Add your legal business name and address.
+7. **Opening Hours → Accept online orders:** switch on when ready.
 
 Also outside the website:
 - Register the food business with Glasgow City Council at least 28 days before trading.
@@ -155,3 +157,6 @@ Use Stripe test card `4242 4242 4242 4242`, any future expiry date, any CVC and 
 **Accessibility and performance**
 - [ ] All forms work with keyboard only; focus outlines visible
 - [ ] Lighthouse mobile score checked after adding real photos (compress photos to under ~300 KB)
+
+### Our Story content rules
+Each heritage section carries a label that is shown publicly: **Documented history**, **Cultural influence**, **Origins debated** or **Modern adaptation**. Keep these honest when editing. Few Sri Lankan dishes have one definite foreign origin. The starting text was written to be cautious and should still be reviewed by the owner.
