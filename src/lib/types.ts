@@ -66,6 +66,8 @@ export interface MenuItem {
   is_available: boolean
   is_featured: boolean
   sort_order: number
+  available_days: number[] | null
+  includes: string[]
   item_variants: Variant[]
   item_extras: Extra[]
   item_allergens: (ItemAllergen & { allergens: { name: string } | null })[]
@@ -126,6 +128,13 @@ export const PAYMENT_LABELS: Record<PaymentStatus, string> = {
 }
 
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** e.g. [6,0] -> "Saturday & Sunday only" (Monday-first order). */
+export function daysLabel(days: number[] | null | undefined): string | null {
+  if (!days || !days.length || days.length === 7) return null
+  const order = [1, 2, 3, 4, 5, 6, 0].filter((d) => days.includes(d)).map((d) => DAY_NAMES[d])
+  return `${order.length > 1 ? order.slice(0, -1).join(', ') + ' & ' + order[order.length - 1] : order[0]} only`
+}
 
 /** Dietary labels the admin can choose from (only shown publicly when marked verified). */
 export const DIETARY_OPTIONS = ['Halal', 'Vegetarian', 'Vegan', 'Contains nuts', 'Gluten-free ingredients', 'Spicy']

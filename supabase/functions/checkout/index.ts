@@ -32,7 +32,7 @@ function assertOrderingOpen(s: any, fulfilment?: Fulfilment) {
 }
 
 // ---------------- Slots ----------------
-async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment) {
+async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment, allowedDays: Set<number> | null = null) {
   const now = londonNow();
   const lastDate = addDays(now.date, s.max_days_ahead);
   const [{ data: hours }, { data: closures }, { data: slots }, { data: booked }] = await Promise.all([
@@ -49,6 +49,7 @@ async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment
     const date = addDays(now.date, i);
     if (closed.has(date)) continue;
     const dow = dayOfWeek(date);
+    if (allowedDays && !allowedDays.has(dow)) continue;
     const h = (hours ?? []).find((x: any) => x.day_of_week === dow);
     if (!h || h.is_closed) continue;
     const open = timeToMinutes(h.opens_at), close = timeToMinutes(h.closes_at);
@@ -63,6 +64,23 @@ async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment
     if (list.length) days.push({ date, slots: list });
   }
   return days;
+}
+
+// Days an order can be scheduled for, given dishes limited to certain days (e.g. weekend feasts).
+async function allowedDaysFor(db: SupabaseClient, ids: string[]): Promise<{ days: Set<number> | null; names: string[] }> {
+  const clean = [...new Set(ids)].filter((id) => UUID.test(String(id)));
+  if (!clean.length) return { days: null, names: [] };
+  const { data } = await db.from("menu_items").select("name, available_days").in("id", clean);
+  let days: Set<number> | null = null;
+  const names: string[] = [];
+  for (const it of (data ?? []) as { name: string; available_days: number[] | null }[]) {
+    if (!it.available_days || !it.available_days.length) continue;
+    names.push(it.name);
+    const set = new Set<number>(it.available_days);
+    const prev: Set<number> | null = days;
+    days = prev ? new Set<number>([...prev].filter((d: number) => set.has(d))) : set;
+  }
+  return { days, names };
 }
 
 // ---------------- Pricing ----------------
@@ -93,7 +111,7 @@ async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: 
     let variant: any = null;
     if (itemVariants.length) {
       variant = itemVariants.find((v: any) => v.id === l.variant_id) ?? null;
-      if (!variant) throw new UserError(`Please choose a portion size for ${item.name}.`, "VARIANT_REQUIRED");
+      if (!variant) throw new UserError(`Please choose an option for ${item.name}.`, "VARIANT_REQUIRED");
       unit = variant.price_pence ?? item.base_price_pence;
     }
     if (unit === null || unit === undefined)
@@ -236,7 +254,12 @@ async function createOrder(db: SupabaseClient, s: any, body: any, req: Request) 
   }
 
   // Time slot (re-checked on the server)
-  const days = await availableSlots(db, s, fulfilment);
+  const limits = await allowedDaysFor(db, quote.lines.map((l) => l.menu_item_id));
+  if (limits.days && limits.days.size === 0)
+    throw new UserError(`${limits.names.join(" and ")} can't be ordered for the same day. Please order them separately.`, "DAY_CONFLICT");
+  if (limits.days && body.scheduled_date && !limits.days.has(dayOfWeek(String(body.scheduled_date))))
+    throw new UserError(`${limits.names.join(", ")} can only be ordered for ${[...limits.days].sort().map((d) => ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][d]).join(" or ")}. Please choose another day.`, "DAY_NOT_ALLOWED");
+  const days = await availableSlots(db, s, fulfilment, limits.days);
   const day = days.find((d) => d.date === body.scheduled_date);
   const slot = day?.slots.find((t) => t.id === body.time_slot_id);
   if (!slot) throw new UserError("Please choose an available time.", "BAD_SLOT");
@@ -352,7 +375,8 @@ Deno.serve(async (req) => {
       case "slots": {
         const f: Fulfilment = body.fulfilment === "delivery" ? "delivery" : "collection";
         assertOrderingOpen(s, f);
-        return json({ days: await availableSlots(db, s, f) });
+        const limits = await allowedDaysFor(db, Array.isArray(body.item_ids) ? body.item_ids : []);
+        return json({ days: await availableSlots(db, s, f, limits.days), limited_days: limits.days ? [...limits.days].sort() : null, limited_items: limits.names });
       }
       case "check_postcode": {
         const pc = normalisePostcode(body.postcode);

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Plus, Share2, AlertTriangle, Flame } from 'lucide-react'
-import type { MenuItem } from '@/lib/types'
+import { Plus, Share2, AlertTriangle, Flame, CalendarDays, Check } from 'lucide-react'
+import { daysLabel, type MenuItem } from '@/lib/types'
 import { fromPrice, isOrderable } from '@/lib/data'
 import { priceLabel } from '@/lib/format'
 import { DishPlaceholder } from './Logo'
@@ -41,6 +41,24 @@ export function DietaryChips({ item }: { item: MenuItem }) {
   )
 }
 
+export function DaysBadge({ item }: { item: MenuItem }) {
+  const label = daysLabel(item.available_days)
+  if (!label) return null
+  return <span className="chip gap-1 bg-gold-300/50 text-gold-700"><CalendarDays className="h-3 w-3" />{label}</span>
+}
+
+export function IncludesList({ item, compact = false }: { item: MenuItem; compact?: boolean }) {
+  if (!item.includes?.length) return null
+  return (
+    <div className={compact ? 'mt-3' : ''}>
+      <p className="text-xs font-semibold uppercase tracking-wide text-gold-700">Includes</p>
+      <ul className={`mt-1.5 grid gap-1 ${compact ? 'text-[13px]' : 'text-sm sm:grid-cols-2'}`}>
+        {item.includes.map((x) => <li key={x} className="flex items-start gap-1.5 text-ink/75"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />{x}</li>)}
+      </ul>
+    </div>
+  )
+}
+
 export function DishCard({ item, orderingOpen }: { item: MenuItem; orderingOpen: boolean }) {
   const [open, setOpen] = useState(false)
   const price = fromPrice(item)
@@ -73,7 +91,8 @@ export function DishCard({ item, orderingOpen }: { item: MenuItem; orderingOpen:
           </p>
         </div>
         <p className="mt-1.5 text-sm leading-relaxed text-ink/70">{item.description || <span className="italic text-ink/45">Description coming soon.</span>}</p>
-        <div className="mt-3"><DietaryChips item={item} /></div>
+        <IncludesList item={item} compact />
+        <div className="mt-3 flex flex-wrap gap-1.5"><DaysBadge item={item} /><DietaryChips item={item} /></div>
         <div className="mt-3 border-t border-emerald-900/10 pt-3"><AllergenList item={item} compact /></div>
         <div className="mt-auto pt-4">
           <button disabled={!orderable} onClick={() => setOpen(true)} className="btn-primary w-full">

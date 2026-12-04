@@ -30,6 +30,7 @@ export default function Checkout() {
   const [deliveryInstructions, setDeliveryInstructions] = useState('')
   const [days, setDays] = useState<SlotDay[] | null>(null)
   const [slotsError, setSlotsError] = useState<string | null>(null)
+  const [limitedNote, setLimitedNote] = useState<string | null>(null)
   const [date, setDate] = useState('')
   const [slotId, setSlotId] = useState('')
   const [customer, setCustomer] = useState({ name: '', email: '', phone: '' })
@@ -55,14 +56,19 @@ export default function Checkout() {
     }).catch(() => setStatus({ ordering_open: false, message: 'We could not connect. Please refresh the page.', collection_enabled: false, delivery_enabled: false, card_payments: false, pay_on_collection: false }))
   }, [])
 
-  // Time slots for the chosen method
+  // Time slots for the chosen method (limited to certain days if the basket has e.g. weekend-only feasts)
+  const itemIdsKey = [...new Set(lines.map((l) => l.menu_item_id))].sort().join(',')
   useEffect(() => {
     if (!status?.ordering_open) return
     setDays(null); setSlotsError(null); setSlotId('')
-    callFunction<{ days: SlotDay[] }>('checkout', { action: 'slots', fulfilment })
-      .then((r) => { setDays(r.days); setDate(r.days[0]?.date ?? '') })
+    callFunction<{ days: SlotDay[]; limited_days: number[] | null; limited_items: string[] }>('checkout', { action: 'slots', fulfilment, item_ids: itemIdsKey ? itemIdsKey.split(',') : [] })
+      .then((r) => {
+        setDays(r.days); setDate(r.days[0]?.date ?? '')
+        const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+        setLimitedNote(r.limited_days ? (r.limited_days.length ? `${r.limited_items.join(', ')} ${r.limited_items.length > 1 ? 'are' : 'is'} available on ${[1, 2, 3, 4, 5, 6, 0].filter((d) => r.limited_days!.includes(d)).map((d) => names[d]).join(' and ')} only, so only those days are shown.` : `${r.limited_items.join(' and ')} can't be ordered for the same day. Please order them separately.`) : null)
+      })
       .catch((e) => setSlotsError(e.message))
-  }, [fulfilment, status?.ordering_open])
+  }, [fulfilment, status?.ordering_open, itemIdsKey])
 
   useEffect(() => { if (fulfilment === 'delivery' && paymentMethod === 'pay_on_collection') setPaymentMethod('card') }, [fulfilment, paymentMethod])
 
@@ -191,6 +197,7 @@ export default function Checkout() {
           {/* 2. Time */}
           <section className="card p-5 sm:p-6">
             <h2 className="font-display text-2xl font-semibold text-emerald-900">2. Choose a {fulfilment} time</h2>
+            {limitedNote && <p className="mt-3 rounded-lg bg-gold-300/30 p-3 text-sm">{limitedNote}</p>}
             {slotsError && <p className="mt-3 text-sm text-chilli">{slotsError}</p>}
             {status?.ordering_open && !days && !slotsError && <p className="mt-3 text-sm text-ink/60">Loading available times…</p>}
             {days && days.length === 0 && <p className="mt-3 text-sm text-ink/70">There are no {fulfilment} times available in the next few days. Please check back later{fulfilment === 'delivery' && status?.collection_enabled ? ' or choose collection' : ''}.</p>}

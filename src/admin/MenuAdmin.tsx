@@ -3,7 +3,7 @@ import { Plus, Pencil, Trash2, Upload, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { invalidate } from '@/lib/data'
 import { priceLabel, toPence, toPounds } from '@/lib/format'
-import { DIETARY_OPTIONS, type Allergen, type Category, type MenuItem } from '@/lib/types'
+import { DAY_NAMES, DIETARY_OPTIONS, daysLabel, type Allergen, type Category, type MenuItem } from '@/lib/types'
 import { Field, Modal, PageHeader, Toggle, useToast } from './shared'
 
 const slugify = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
@@ -70,6 +70,7 @@ export default function MenuAdmin() {
                   <p className="text-xs text-ink/60">
                     {i.item_variants.length ? `${i.item_variants.length} portion sizes` : priceLabel(i.base_price_pence)}
                     {' · '}{i.allergens_verified ? 'Allergens verified' : <span className="text-amber-700">Allergens not verified</span>}
+                    {daysLabel(i.available_days) && <span className="text-gold-700">{' · '}{daysLabel(i.available_days)}</span>}
                   </p>
                 </div>
                 <Toggle checked={i.is_available} onChange={() => toggleAvailable(i)} label="" />
@@ -128,6 +129,7 @@ function DishEditor({ item, categories, allergens, onClose, onSaved, toast }: { 
     price: toPounds(item?.base_price_pence), image_url: item?.image_url ?? '', is_available: item?.is_available ?? true, is_featured: item?.is_featured ?? false,
     spice_level: item?.spice_level ?? 0, dietary_labels: item?.dietary_labels ?? [], dietary_verified: item?.dietary_verified ?? false,
     allergens_verified: item?.allergens_verified ?? false, allergen_notes: item?.allergen_notes ?? '', sort_order: item?.sort_order ?? 99,
+    includes: (item?.includes ?? []).join('\n'), available_days: item?.available_days ?? ([] as number[]),
   })
   const [alg, setAlg] = useState<Record<string, 'contains' | 'may_contain' | undefined>>(Object.fromEntries((item?.item_allergens ?? []).map((a) => [a.allergen_id, a.presence])))
   const [variants, setVariants] = useState<VariantDraft[]>((item?.item_variants ?? []).sort((a, b) => a.sort_order - b.sort_order).map((v) => ({ id: v.id, name: v.name, price: toPounds(v.price_pence), is_default: v.is_default, is_available: v.is_available })))
@@ -155,6 +157,8 @@ function DishEditor({ item, categories, allergens, onClose, onSaved, toast }: { 
         base_price_pence: toPence(f.price), image_url: f.image_url || null, is_available: f.is_available, is_featured: f.is_featured,
         spice_level: f.spice_level || null, dietary_labels: f.dietary_labels, dietary_verified: f.dietary_verified,
         allergens_verified: f.allergens_verified, allergen_notes: f.allergen_notes.trim() || null, sort_order: f.sort_order,
+        includes: f.includes.split('\n').map((x) => x.trim()).filter(Boolean),
+        available_days: f.available_days.length && f.available_days.length < 7 ? f.available_days : null,
       }
       let id = item?.id
       if (item) {
@@ -211,6 +215,18 @@ function DishEditor({ item, categories, allergens, onClose, onSaved, toast }: { 
           <Field label="Display order"><input type="number" className="input" value={f.sort_order} onChange={(e) => setF({ ...f, sort_order: Number(e.target.value) })} /></Field>
         </div>
         <Field label="Description" hint="Shown on the menu and used by search engines."><textarea className="input" rows={3} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
+        <Field label="What's included (set menus)" hint="One item per line, e.g. Fragrant Sri Lankan rice. Leave empty for single dishes."><textarea className="input" rows={4} value={f.includes} onChange={(e) => setF({ ...f, includes: e.target.value })} /></Field>
+        <div>
+          <p className="label">Days customers can order this for</p>
+          <div className="flex flex-wrap gap-2">
+            {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+              <label key={d} className={`chip cursor-pointer border px-3 py-1.5 text-sm ${f.available_days.includes(d) ? 'border-emerald-700 bg-emerald-100' : 'border-emerald-900/15'}`}>
+                <input type="checkbox" className="sr-only" checked={f.available_days.includes(d)} onChange={(e) => setF({ ...f, available_days: e.target.checked ? [...f.available_days, d] : f.available_days.filter((x) => x !== d) })} />{DAY_NAMES[d].slice(0, 3)}
+              </label>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-ink/55">{f.available_days.length && f.available_days.length < 7 ? daysLabel(f.available_days) : 'Every day you are open (no days ticked).'}</p>
+        </div>
         <Field label="Ingredients (optional)"><textarea className="input" rows={2} value={f.ingredients} onChange={(e) => setF({ ...f, ingredients: e.target.value })} /></Field>
 
         <div>
@@ -260,7 +276,7 @@ function DishEditor({ item, categories, allergens, onClose, onSaved, toast }: { 
         </fieldset>
 
         <fieldset className="rounded-xl border border-emerald-900/10 p-4">
-          <legend className="px-1 font-semibold text-emerald-900">Portion sizes (optional)</legend>
+          <legend className="px-1 font-semibold text-emerald-900">Options or portion sizes (optional)</legend>
           {variants.map((v, i) => (
             <div key={i} className="mb-2 flex flex-wrap items-center gap-2">
               <input className="input flex-1" placeholder="e.g. Regular" value={v.name} onChange={(e) => setVariants(variants.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />

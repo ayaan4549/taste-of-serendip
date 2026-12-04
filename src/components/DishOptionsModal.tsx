@@ -3,7 +3,7 @@ import { Minus, Plus, X } from 'lucide-react'
 import type { MenuItem } from '@/lib/types'
 import { gbp } from '@/lib/format'
 import { useCart } from '@/store/cart'
-import { AllergenList, DietaryChips } from './DishCard'
+import { AllergenList, DaysBadge, DietaryChips, IncludesList } from './DishCard'
 
 export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: () => void }) {
   const add = useCart((s) => s.add)
@@ -57,15 +57,16 @@ export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: (
           <div>
             <h2 id="dish-title" className="font-display text-2xl font-semibold text-emerald-900">{item.name}</h2>
             {item.description && <p className="mt-1 text-sm text-ink/70">{item.description}</p>}
-            <div className="mt-2"><DietaryChips item={item} /></div>
+            <div className="mt-2 flex flex-wrap gap-1.5"><DaysBadge item={item} /><DietaryChips item={item} /></div>
           </div>
           <button onClick={onClose} className="rounded-full p-2 hover:bg-emerald-800/5" aria-label="Close"><X className="h-5 w-5" /></button>
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto p-5">
+          <IncludesList item={item} />
           {variants.length > 0 && (
             <fieldset>
-              <legend className="mb-2 font-semibold text-emerald-900">Portion size</legend>
+              <legend className="mb-2 font-semibold text-emerald-900">Choose an option</legend>
               <div className="space-y-2">
                 {variants.map((v) => (
                   <label key={v.id} className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 ${variantId === v.id ? 'border-emerald-700 bg-emerald-50' : 'border-emerald-900/15 bg-white'}`}>

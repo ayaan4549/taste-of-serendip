@@ -21,7 +21,9 @@ export default function Home() {
   const { data: menu } = useMenu()
   const { data: reviews } = useReviews()
   const orderingOpen = !!s?.online_ordering_enabled && !s.kitchen_closed
-  const featured = (menu?.items ?? []).filter((i) => i.is_featured).slice(0, 6)
+  const weekendCat = menu?.categories.find((c) => c.slug === 'weekend-feasts')
+  const feasts = (menu?.items ?? []).filter((i) => weekendCat && i.category_id === weekendCat.id)
+  const featured = (menu?.items ?? []).filter((i) => i.is_featured && i.category_id !== weekendCat?.id).slice(0, 6)
 
   return (
     <>
@@ -54,6 +56,23 @@ export default function Home() {
         </div>
         <div className="border-pattern opacity-50" />
       </section>
+
+      {/* Weekend feasts */}
+      {feasts.length > 0 && (
+        <section className="relative overflow-hidden bg-cream-200/60 py-16 sm:py-20">
+          <div className="container-x">
+            <div className="mx-auto max-w-2xl text-center">
+              <p className="eyebrow">Saturday &amp; Sunday</p>
+              <h2 className="section-title mt-2">The Weekend Sri Lankan Feast</h2>
+              <p className="mt-3 text-lg text-ink/70">Bring the flavours of Sri Lanka to your weekend.</p>
+            </div>
+            <div className="mt-10 grid gap-5 md:grid-cols-3">
+              {feasts.map((item) => <DishCard key={item.id} item={item} orderingOpen={orderingOpen} />)}
+            </div>
+            <p className="mt-8 text-center text-sm text-ink/60">Weekend orders subject to availability. Advance ordering recommended.</p>
+          </div>
+        </section>
+      )}
 
       {/* Categories */}
       <section className="container-x py-16 sm:py-20">
