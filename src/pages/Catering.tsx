@@ -100,6 +100,12 @@ function CateringForm({ kind }: { kind: 'special' | 'event' }) {
   const servings = lines.reduce((a, l) => { const o = l.mode === 'bulk' ? optionById(l.bulk_option_id) : undefined; return a + (o?.servings_estimate ?? 0) * (Number(l.quantity) || 0) }, 0)
 
   const set = (p: Partial<typeof f>) => setF((cur) => ({ ...cur, ...p }))
+  const realEmail = useRef('')
+  function toggleTest(on: boolean) {
+    setTestMode(on)
+    if (on) { if (!f.email.endsWith('@example.invalid')) realEmail.current = f.email; set({ email: `test-${Date.now().toString(36)}@example.invalid` }) }
+    else if (f.email.endsWith('@example.invalid')) set({ email: realEmail.current })
+  }
   const setLine = (key: string, p: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)))
 
   async function upload(file: File) {
@@ -145,7 +151,7 @@ function CateringForm({ kind }: { kind: 'special' | 'event' }) {
 
   return (
     <form onSubmit={submit} className="space-y-6">
-      {closed && <p className="rounded-xl bg-gold-300/30 p-4 text-sm font-medium">We're not taking requests online at the moment. You can still look at the form, and please check back soon or contact us.</p>}
+      {closed && <p className="rounded-xl bg-gold-300/30 p-4 text-sm font-medium">We're not taking requests online at the moment. You can still look at the form, and please check back soon or contact us.{isAdmin && <span className="mt-1 block font-normal text-sky-800">You're signed in as an administrator: tick "Administrator test request" at the bottom to try this form with a test order.</span>}</p>}
       <section className="card p-5 sm:p-6">
         <h2 className="font-display text-2xl font-semibold text-emerald-900">1. Your occasion</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -280,8 +286,8 @@ function CateringForm({ kind }: { kind: 'special' | 'event' }) {
         </div>
         {isAdmin && (
           <label className="mt-4 flex items-start gap-3 rounded-xl border-2 border-dashed border-sky-300 bg-sky-50 p-3 text-sm">
-            <input type="checkbox" checked={testMode} onChange={(e) => setTestMode(e.target.checked)} className="mt-0.5" />
-            <span><FlaskConical className="mr-1 inline h-4 w-4 text-sky-700" /><strong>Administrator test request.</strong> Marked TEST and excluded from reports; email must end in @example.invalid.</span>
+            <input type="checkbox" checked={testMode} onChange={(e) => toggleTest(e.target.checked)} className="mt-0.5" />
+            <span><FlaskConical className="mr-1 inline h-4 w-4 text-sky-700" /><strong>Administrator test request.</strong> Marked TEST and excluded from reports. Ticking this swaps the email for a pretend one ending in @example.invalid, so no real customer can ever be contacted.</span>
           </label>
         )}
         <label className="mt-4 flex items-start gap-3 text-sm"><input type="checkbox" checked={f.agree} onChange={(e) => set({ agree: e.target.checked })} className="mt-0.5 accent-emerald-800" /><span>I understand this is a request and not a confirmed booking, and I've read the <Link to="/allergens" target="_blank" className="underline">allergen information</Link> and <Link to="/terms" target="_blank" className="underline">terms</Link>.</span></label>

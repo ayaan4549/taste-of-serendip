@@ -33,6 +33,7 @@ export default function Checkout() {
   const [date, setDate] = useState('')
   const [slotId, setSlotId] = useState('')
   const [customer, setCustomer] = useState({ name: '', email: '', phone: '' })
+  const realEmail = useRef('')
   const [orderNotes, setOrderNotes] = useState('')
   const [discountInput, setDiscountInput] = useState('')
   const [discountCode, setDiscountCode] = useState('')
@@ -239,8 +240,8 @@ export default function Checkout() {
             </div>
             {status?.test_mode && (
               <label className="mt-4 flex items-start gap-3 rounded-xl border-2 border-dashed border-sky-300 bg-sky-50 p-3 text-sm">
-                <input type="checkbox" checked={testMode} onChange={(e) => setTestMode(e.target.checked)} className="mt-0.5" />
-                <span><FlaskConical className="mr-1 inline h-4 w-4 text-sky-700" /><strong>Administrator test request.</strong> Marks the order as TEST (excluded from reports). The email must end in @example.invalid. Works even while ordering is paused.</span>
+                <input type="checkbox" checked={testMode} onChange={(e) => { const on = e.target.checked; setTestMode(on); if (on) { if (!customer.email.endsWith('@example.invalid')) realEmail.current = customer.email; setCustomer({ ...customer, email: `test-${Date.now().toString(36)}@example.invalid` }) } else if (customer.email.endsWith('@example.invalid')) setCustomer({ ...customer, email: realEmail.current }) }} className="mt-0.5" />
+                <span><FlaskConical className="mr-1 inline h-4 w-4 text-sky-700" /><strong>Administrator test request.</strong> Marks the order as TEST (excluded from reports). Ticking this swaps the email for a pretend one ending in @example.invalid, so no real customer is contacted. Works even while ordering is paused.</span>
               </label>
             )}
             <label className="mt-5 flex items-start gap-3 text-sm">
