@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Menu as MenuIcon, ShoppingBag, X, Phone, Mail, MapPin } from 'lucide-react'
+import { Menu as MenuIcon, ShoppingBag, X, Phone, Mail, MapPin, ChevronDown, UserRound } from 'lucide-react'
 import { Logo } from './Logo'
 import { CartDrawer } from './CartDrawer'
 import { WhatsAppButton } from './WhatsAppButton'
@@ -61,6 +61,36 @@ export function SocialLinks({ className = '' }: { className?: string }) {
   )
 }
 
+export const ORDER_ROUTES = [
+  { to: '/order', label: 'Regular Menu', note: 'Order from our menu, at least a day ahead' },
+  { to: '/order#weekend-feasts', label: 'Weekend Specials', note: 'Saturday & Sunday feasts' },
+  { to: '/special-orders', label: 'Special Orders', note: 'Bespoke food for any date' },
+  { to: '/catering', label: 'Event Catering & Bulk Orders', note: 'Trays, platters and pieces for groups' },
+]
+
+function OrderMenu() {
+  const [open, setOpen] = useState(false)
+  const location = useLocation()
+  useEffect(() => { setOpen(false) }, [location.pathname, location.hash])
+  return (
+    <div className="relative" onMouseLeave={() => setOpen(false)}>
+      <button onClick={() => setOpen(!open)} onMouseEnter={() => setOpen(true)} aria-expanded={open} aria-haspopup="true" className="flex items-center gap-1 rounded-full px-4 py-2 text-sm font-medium text-ink/70 hover:text-emerald-800">
+        Order <ChevronDown className="h-4 w-4" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-50 w-72 pt-1">
+          <ul className="rounded-2xl border border-emerald-900/10 bg-white p-2 shadow-lg">
+            {ORDER_ROUTES.map((r) => (
+              <li key={r.to}><Link to={r.to} className="block rounded-xl px-3 py-2 hover:bg-emerald-50"><span className="block text-sm font-semibold text-emerald-900">{r.label}</span><span className="block text-xs text-ink/55">{r.note}</span></Link></li>
+            ))}
+            <li className="mt-1 border-t border-emerald-900/10 pt-1"><Link to="/track" className="block rounded-xl px-3 py-2 text-sm hover:bg-emerald-50">Track an order</Link></li>
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Header() {
   const [open, setOpen] = useState(false)
   const count = useCart((s) => cartCount(s.lines))
@@ -79,8 +109,10 @@ function Header() {
               {n.label}
             </NavLink>
           ))}
+          <OrderMenu />
         </nav>
         <div className="flex items-center gap-2">
+          <Link to="/account" className="flex h-11 w-11 items-center justify-center rounded-full text-emerald-900 hover:bg-emerald-800/5" aria-label="My account"><UserRound className="h-6 w-6" /></Link>
           <Link to="/order" className="btn-primary hidden sm:inline-flex">Order Online</Link>
           <button onClick={openCart} className="relative flex h-11 w-11 items-center justify-center rounded-full text-emerald-900 hover:bg-emerald-800/5" aria-label={`Basket, ${count} items`}>
             <ShoppingBag className="h-6 w-6" />
@@ -96,7 +128,10 @@ function Header() {
       {open && (
         <nav className="border-t border-emerald-900/10 bg-cream-100 md:hidden" aria-label="Mobile">
           <div className="container-x flex flex-col py-3">
-            {[...NAV, { to: '/heritage', label: 'Sri Lankan Food Heritage' }, { to: '/delivery', label: 'Delivery & Collection' }, { to: '/faq', label: 'FAQs' }, { to: '/track', label: 'Track an Order' }].map((n) => (
+            <p className="px-3 pt-2 text-xs font-semibold uppercase tracking-wide text-ink/45">Order</p>
+            {ORDER_ROUTES.map((r) => <Link key={r.to} to={r.to} className="rounded-xl px-3 py-3 text-base font-medium text-ink/80">{r.label}</Link>)}
+            <p className="mt-2 border-t border-emerald-900/10 px-3 pt-3 text-xs font-semibold uppercase tracking-wide text-ink/45">Explore</p>
+            {[...NAV, { to: '/account', label: 'My Account' }, { to: '/heritage', label: 'Sri Lankan Food Heritage' }, { to: '/delivery', label: 'Delivery & Collection' }, { to: '/faq', label: 'FAQs' }, { to: '/track', label: 'Track an Order' }].map((n) => (
               <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => `rounded-xl px-3 py-3 text-base font-medium ${isActive ? 'bg-emerald-800/5 text-emerald-800' : 'text-ink/80'}`}>
                 {n.label}
               </NavLink>

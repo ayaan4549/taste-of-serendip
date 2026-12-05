@@ -88,6 +88,13 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
 }
 
 export const statusColour: Record<string, string> = {
+  pending_approval: 'bg-gold-400 text-emerald-950',
+  info_requested: 'bg-amber-100 text-amber-800',
+  awaiting_deposit: 'bg-sky-100 text-sky-800',
+  confirmed: 'bg-emerald-600 text-white',
+  declined: 'bg-ink/10 text-ink/60',
+  cancellation_requested: 'bg-red-100 text-red-700',
+  refund_pending: 'bg-red-100 text-red-700',
   new: 'bg-gold-400 text-emerald-950',
   accepted: 'bg-sky-100 text-sky-800',
   preparing: 'bg-orange-100 text-orange-800',

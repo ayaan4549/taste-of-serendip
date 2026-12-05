@@ -3,7 +3,7 @@ import { ArrowRight, ChefHat, ShoppingBag, Clock, Truck, Store, Star, ShieldChec
 import { useMenu, useReviews, useSettings, useSiteContent, useWeekendDates } from '@/lib/data'
 import { DishCard } from '@/components/DishCard'
 import { OpeningHoursList } from '@/components/OpeningHours'
-import { SocialLinks } from '@/components/Layout'
+import { ORDER_ROUTES, SocialLinks } from '@/components/Layout'
 import { useSeo } from '@/components/Seo'
 
 const FEATURED_CATEGORIES = [
@@ -80,6 +80,21 @@ export default function Home() {
       )}
 
       {/* Categories */}
+      <section className="container-x pt-16 sm:pt-20" aria-labelledby="ways-to-order">
+        <p className="eyebrow text-center">Order ahead</p>
+        <h2 id="ways-to-order" className="section-title mt-2 text-center">Ways to order</h2>
+        <p className="mx-auto mt-3 max-w-2xl text-center text-ink/70">Every order is a request we review personally. Once we accept it, a deposit confirms your booking.</p>
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {ORDER_ROUTES.map((r) => (
+            <Link key={r.to} to={r.to} className="card group p-5 transition hover:-translate-y-0.5 hover:shadow-lg">
+              <p className="font-display text-xl font-semibold text-emerald-900">{r.label}</p>
+              <p className="mt-1 text-sm text-ink/65">{r.note}</p>
+              <span className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-emerald-800">Start <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" /></span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
       <section className="container-x py-16 sm:py-20">
         <div className="text-center">
           <p className="eyebrow">The Menu</p>

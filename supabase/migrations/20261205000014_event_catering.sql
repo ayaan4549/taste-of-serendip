@@ -1,4 +1,4 @@
--- PROPOSED (not applied): Event Catering & Bulk Orders. Additive only.
+-- Event Catering & Bulk Orders. Additive only.
 
 -- 1. A fourth order category
 alter table public.orders drop constraint if exists orders_order_type_check;

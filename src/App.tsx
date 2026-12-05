@@ -6,7 +6,9 @@ import MenuPage from '@/pages/Menu'
 import ContentPage from '@/pages/ContentPage'
 import StoryPage from '@/pages/StoryPage'
 import Checkout from '@/pages/Checkout'
-import { OrderConfirmation, TrackOrder } from '@/pages/OrderStatus'
+import { OrderConfirmation, OrderViewPage, TrackOrder } from '@/pages/OrderStatus'
+import { EventCateringPage, SpecialOrderPage } from '@/pages/Catering'
+import AccountPage from '@/pages/Account'
 import { AllergensPage, ContactPage, DeliveryPage, FaqPage, NotFound } from '@/pages/InfoPages'
 
 // The admin dashboard is loaded separately so customers never download it.
@@ -44,7 +46,11 @@ export default function App() {
             <Route path="order" element={<MenuPage ordering />} />
             <Route path="checkout" element={<Checkout />} />
             <Route path="order/confirmation" element={<OrderConfirmation />} />
+            <Route path="order/view" element={<OrderViewPage />} />
             <Route path="track" element={<TrackOrder />} />
+            <Route path="special-orders" element={<SpecialOrderPage />} />
+            <Route path="catering" element={<EventCateringPage />} />
+            <Route path="account/*" element={<AccountPage />} />
             <Route path="our-story" element={<StoryPage />} />
             <Route path="heritage" element={<StoryPage mode="heritage" />} />
             <Route path="delivery" element={<DeliveryPage />} />

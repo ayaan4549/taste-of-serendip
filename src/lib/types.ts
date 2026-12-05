@@ -1,9 +1,20 @@
 export type OrderStatus =
   | 'new' | 'accepted' | 'preparing' | 'ready_for_collection'
   | 'out_for_delivery' | 'completed' | 'cancelled' | 'refunded'
+  | 'pending_approval' | 'info_requested' | 'awaiting_deposit' | 'confirmed' | 'declined' | 'cancellation_requested' | 'refund_pending'
 
 export type PaymentStatus =
-  | 'awaiting_payment' | 'paid' | 'pay_on_collection' | 'failed' | 'expired' | 'refunded' | 'partially_refunded'
+  | 'awaiting_payment' | 'paid' | 'pay_on_collection' | 'failed' | 'expired' | 'refunded' | 'partially_refunded' | 'unpaid' | 'deposit_paid'
+
+export type OrderType = 'menu' | 'weekend' | 'special' | 'event'
+export const ORDER_TYPE_LABELS: Record<OrderType, string> = { menu: 'Menu', weekend: 'Weekend Special', special: 'Special Order', event: 'Event Catering' }
+export const OCCASIONS: { value: string; label: string }[] = [
+  { value: 'birthday', label: 'Birthday' }, { value: 'family_gathering', label: 'Family gathering' }, { value: 'wedding', label: 'Wedding or celebration' },
+  { value: 'office', label: 'Office lunch or event' }, { value: 'religious_cultural', label: 'Religious or cultural occasion' },
+  { value: 'private_party', label: 'Private party' }, { value: 'other', label: 'Other occasion' },
+]
+export const OCCASION_LABEL: Record<string, string> = Object.fromEntries([...OCCASIONS.map((o) => [o.value, o.label]), ['weekday', 'Weekday order'], ['weekend', 'Weekend order']])
+export const UNIT_LABELS: Record<string, string> = { piece: 'pieces', portion: 'portions', tray: 'trays', platter: 'platters' }
 
 export type Fulfilment = 'collection' | 'delivery'
 
@@ -143,6 +154,13 @@ export interface OpeningHour {
 }
 
 export const STATUS_LABELS: Record<OrderStatus, string> = {
+  pending_approval: 'Pending Approval',
+  info_requested: 'Information Requested',
+  awaiting_deposit: 'Accepted – Awaiting Deposit',
+  confirmed: 'Confirmed – Deposit Paid',
+  declined: 'Declined',
+  cancellation_requested: 'Cancellation Requested',
+  refund_pending: 'Refund Pending',
   new: 'New Order',
   accepted: 'Accepted',
   preparing: 'Preparing',
@@ -161,6 +179,25 @@ export const PAYMENT_LABELS: Record<PaymentStatus, string> = {
   expired: 'Payment not completed',
   refunded: 'Refunded',
   partially_refunded: 'Partially refunded',
+  unpaid: 'Unpaid',
+  deposit_paid: 'Deposit paid – balance outstanding',
+}
+
+/** Plain-English explanation of each status for customers. */
+export const STATUS_HELP: Partial<Record<OrderStatus, string>> = {
+  pending_approval: "We've received your request and will review it shortly. It is not confirmed yet, and nothing has been charged.",
+  info_requested: 'We need a little more information before we can decide. Please read our message below and reply.',
+  awaiting_deposit: 'Good news: we can accept your order. Pay the deposit to confirm it.',
+  confirmed: 'Your order is confirmed. Thank you for your deposit.',
+  preparing: 'Your order is being prepared.',
+  ready_for_collection: 'Your order is ready to collect.',
+  out_for_delivery: 'Your order is on its way.',
+  completed: 'Your order is complete. Thank you!',
+  declined: "Sorry, we couldn't accept this request. Nothing has been charged.",
+  cancellation_requested: "We've received your cancellation request and will confirm what happens next.",
+  cancelled: 'This order has been cancelled.',
+  refund_pending: 'This order is cancelled and a refund is being arranged.',
+  refunded: 'This order has been refunded.',
 }
 
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
