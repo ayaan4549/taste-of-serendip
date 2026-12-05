@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AlertTriangle, Link2, Plus, Trash2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { analysePrice, bulkTiers, costForSale, pounds, pct, suggestPrices, vatFactor, type PriceLink } from '@/lib/costing'
+import { analysePrice, bulkTiers, unitSaleCost, pounds, pct, suggestPrices, vatFactor, type PriceLink } from '@/lib/costing'
 import { toPence, toPounds } from '@/lib/format'
 import { Field, Modal, useToast } from '../shared'
 import { CalcPanel, perUnitFmt, StatusBadge, unitWord, type Costing, type PriceLinkRow } from './data'
@@ -27,8 +27,8 @@ export function SellingPricesPage({ c, reload }: { c: Costing; reload: () => Pro
             {linked.map((l) => {
               const t = c.targets.find((x) => x.type === l.target_type && x.id === l.target_id)
               const r = c.recipes.find((x) => x.id === l.recipe_id)
-              let cs: ReturnType<typeof costForSale> | null = null
-              try { cs = costForSale(l, 1, c.data, c.settings) } catch { cs = null }
+              let cs: ReturnType<typeof unitSaleCost> | null = null
+              try { cs = unitSaleCost(l, c.data, c.settings) } catch { cs = null }
               const a = t?.price !== null && t?.price !== undefined && cs ? analysePrice(t.price, cs.cost, cs.food, c.settings, l.target_pct ?? undefined) : null
               return (
                 <tr key={l.id} onClick={() => setOpen(l.id)} className="cursor-pointer border-b border-emerald-900/5 hover:bg-cream-100">
@@ -90,8 +90,8 @@ function PriceEditor({ c, link, onClose, reload, toast }: { c: Costing; link: Pr
   const [manual, setManual] = useState(link.manual_price_pence !== null ? toPounds(link.manual_price_pence) : t?.price !== null && t?.price !== undefined ? toPounds(t.price) : '')
   const [confirm, setConfirm] = useState(false)
   const [editLink, setEditLink] = useState(false)
-  let cs: ReturnType<typeof costForSale> | null = null, err: string | null = null
-  try { cs = costForSale(link, 1, c.data, c.settings) } catch (e) { err = (e as Error).message }
+  let cs: ReturnType<typeof unitSaleCost> | null = null, err: string | null = null
+  try { cs = unitSaleCost(link, c.data, c.settings) } catch (e) { err = (e as Error).message }
   if (!cs) return <Modal title={t?.name ?? 'Item'} onClose={onClose}><p className="text-chilli">{err}</p></Modal>
   const sg = suggestPrices(cs.cost, cs.food, c.settings, { foodCostPct: Number(fc), marginPct: Number(mg) })
   const chosen = method === 'food_cost' ? sg.byFoodCost?.rounded ?? null : method === 'margin' ? sg.byMargin?.rounded ?? null : toPence(manual)
@@ -123,7 +123,7 @@ function PriceEditor({ c, link, onClose, reload, toast }: { c: Costing; link: Pr
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <div className="space-y-4 text-sm">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat label="Cost per sale" value={perUnitFmt(cs.cost)} sub={`${link.units_per_sale} × ${perUnitFmt(cs.breakdown.perUnit)}${cs.extraPackaging ? ` + ${pounds(cs.extraPackaging)}` : ''}`} />
+            <Stat label="Cost per sale" value={perUnitFmt(cs.cost)} sub={`${link.units_per_sale} × ${perUnitFmt(cs.breakdown.perUnit)} (standard batch)${cs.extraPackaging ? ` + ${pounds(cs.extraPackaging)}` : ''}`} />
             <Stat label="Food cost per sale" value={perUnitFmt(cs.food)} />
             <Stat label="Break-even price" value={pounds(sg.breakEven)} sub={f > 1 ? 'incl. VAT' : undefined} />
             <Stat label={`Minimum price (${c.settings.min_margin_pct}% margin)`} value={Number.isFinite(sg.minimum) ? pounds(sg.minimum) : '–'} />
@@ -177,6 +177,7 @@ function PriceEditor({ c, link, onClose, reload, toast }: { c: Costing; link: Pr
 
 const Stat = ({ label, value, sub }: { label: string; value: string; sub?: string }) => <div className="rounded-lg bg-cream-100 p-2"><p className="text-xs text-ink/55">{label}</p><p className="text-lg font-semibold text-emerald-900">{value}</p>{sub && <p className="text-xs text-ink/45">{sub}</p>}</div>
 
+const qtyFmt2 = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 const DEFAULT_TIERS = [{ qty: 10, discountPct: 0 }, { qty: 25, discountPct: 0 }, { qty: 50, discountPct: 0 }, { qty: 100, discountPct: 0 }, { qty: 200, discountPct: 0 }]
 
 export function BulkPricingPage({ c, reload }: { c: Costing; reload: () => Promise<void> }) {
@@ -196,7 +197,7 @@ export function BulkPricingPage({ c, reload }: { c: Costing; reload: () => Promi
     const saved = (opt.link as { bulk_tiers?: { qty: number; discountPct: number }[] }).bulk_tiers
     setTiers(saved && saved.length ? saved : DEFAULT_TIERS)
     let start = target?.price ?? null
-    if (start === null) { try { const cs = costForSale(opt.link, 1, c.data, c.settings); start = suggestPrices(cs.cost, cs.food, c.settings).byMargin?.rounded ?? null } catch { start = null } }
+    if (start === null) { try { const cs = unitSaleCost(opt.link, c.data, c.settings); start = suggestPrices(cs.cost, cs.food, c.settings).byMargin?.rounded ?? null } catch { start = null } }
     setUnit(start !== null ? toPounds(start) : '')
   }
   const unitP = toPence(unit)
@@ -205,7 +206,7 @@ export function BulkPricingPage({ c, reload }: { c: Costing; reload: () => Promi
     try { return bulkTiers(opt.link, unitP, tiers.filter((t) => t.qty > 0), c.data, c.settings) } catch { return [] }
   }, [opt, unitP, tiers, c])
   const r = opt ? c.recipes.find((x) => x.id === opt.link.recipe_id) : null
-  const one = opt ? (() => { try { return costForSale(opt.link, 1, c.data, c.settings) } catch { return null } })() : null
+  const one = opt ? (() => { try { return unitSaleCost(opt.link, c.data, c.settings) } catch { return null } })() : null
 
   async function saveTiers() {
     if (!opt || !sel.startsWith('link:')) return
@@ -219,12 +220,12 @@ export function BulkPricingPage({ c, reload }: { c: Costing; reload: () => Promi
       <div className="card grid gap-3 p-4 sm:grid-cols-3">
         <div className="sm:col-span-2"><Field label="Price which item?"><select className="input" value={sel} onChange={(e) => setSel(e.target.value)}>{options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select></Field></div>
         <Field label={`Price per ${r ? unitWord(r.yield_unit, 1) : 'unit'} before discount (£)`}><input className="input" inputMode="decimal" value={unit} onChange={(e) => setUnit(e.target.value)} /></Field>
-        {one && <p className="text-sm sm:col-span-3">Cost per {r ? unitWord(r.yield_unit, 1) : 'unit'} at one batch: <strong>{perUnitFmt(one.cost)}</strong>. Larger quantities are costed by scaling the recipe{r?.scale_mode === 'whole_batches' ? ' in whole batches' : ''}, so cost per item can change with quantity.</p>}
+        {one && <p className="text-sm sm:col-span-3">Average cost per sale from a standard batch of {r ? `${r.yield_qty} ${unitWord(r.yield_unit, r.yield_qty)}` : ''}: <strong>{perUnitFmt(one.cost)}</strong>. Each quantity below is costed by scaling the recipe{r?.scale_mode === 'whole_batches' ? ' in whole batches (a small order still needs a full batch of work)' : ' in proportion'}.</p>}
       </div>
       {!options.length ? <p className="card p-6 text-ink/55">Create a recipe first.</p> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[900px] text-sm">
-            <thead className="border-b border-emerald-900/10 text-left text-xs uppercase text-ink/50"><tr><th className="p-3">Quantity</th><th className="p-3">Discount %</th><th className="p-3">Price</th><th className="p-3">Cost</th><th className="p-3">Profit</th><th className="p-3">Margin</th><th className="p-3">Minimum price</th><th className="p-3">Check</th><th /></tr></thead>
+            <thead className="border-b border-emerald-900/10 text-left text-xs uppercase text-ink/50"><tr><th className="p-3">Quantity</th><th className="p-3">Discount %</th><th className="p-3">Price</th><th className="p-3">Cost</th><th className="p-3">Batches</th><th className="p-3">Profit</th><th className="p-3">Margin</th><th className="p-3">Minimum price</th><th className="p-3">Check</th><th /></tr></thead>
             <tbody>
               {tiers.map((t, i) => {
                 const row = rows.find((x) => x.qty === t.qty && x.discountPct === t.discountPct)
@@ -234,10 +235,11 @@ export function BulkPricingPage({ c, reload }: { c: Costing; reload: () => Promi
                     <td className="p-2"><input className="input w-20 py-1.5" type="number" min={0} max={90} step="any" value={t.discountPct} onChange={(e) => setTiers(tiers.map((x, j) => (j === i ? { ...x, discountPct: Number(e.target.value) } : x)))} aria-label="Discount percent" /></td>
                     <td className="p-3 font-semibold">{row ? pounds(row.price) : '–'}{row && t.discountPct > 0 && <span className="block text-xs font-normal text-ink/50">list {pounds(row.listPrice)}</span>}</td>
                     <td className="p-3">{row ? pounds(row.cost) : '–'}</td>
+                    <td className="p-3 text-xs">{row ? qtyFmt2(row.batches) : '–'}</td>
                     <td className="p-3">{row ? pounds(row.analysis.profit) : '–'}</td>
                     <td className="p-3">{row ? pct(row.analysis.marginPct) : '–'}</td>
                     <td className="p-3">{row && Number.isFinite(row.minimum) ? pounds(row.minimum) : '–'}</td>
-                    <td className="p-3">{row && <StatusBadge s={row.analysis.status} />}{row && row.price < row.minimum && <span className="mt-1 block text-xs text-chilli">Max discount ≈ {Math.max(0, (1 - row.minimum / row.listPrice) * 100).toFixed(1)}%</span>}</td>
+                    <td className="p-3">{row && <StatusBadge s={row.analysis.status} />}{row && row.price < row.minimum && <span className="mt-1 block text-xs text-chilli">{row.listPrice >= row.minimum ? `Max discount ≈ ${((1 - row.minimum / row.listPrice) * 100).toFixed(1)}%` : `Needs at least ${pounds(row.minimum)} for this quantity`}</span>}</td>
                     <td className="p-2"><button onClick={() => setTiers(tiers.filter((_, j) => j !== i))} className="btn-ghost !px-2" aria-label="Remove tier"><Trash2 className="h-4 w-4" /></button></td>
                   </tr>
                 )

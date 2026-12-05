@@ -100,13 +100,13 @@ export function CalcPanel({ b, compact = false }: { b: Breakdown; compact?: bool
       {row('Ingredient subtotal', b.ingredientSubtotal, 'Sum of the line costs above')}
       {row(`Wastage allowance (${b.wastagePct}%)`, b.wastage, `${pounds(b.ingredientSubtotal)} ÷ (1 − ${b.wastagePct}%) = ${pounds(b.foodCost)}`)}
       {row('Direct food cost', b.foodCost, undefined, true)}
-      {row('Labour', b.labour, b.labourRate === null ? 'No labour rate set' : `${b.labourOwn ? `minutes ÷ 60 × staff × ${pounds(b.labourRate)}/h × ${batchText}` : ''}${b.labourFromSub ? ` + ${pounds(b.labourFromSub)} from sub-recipes` : ''}`)}
-      {row('Packaging', b.packaging, `per item × ${qtyFmt(b.quantity)} ${unitWord(b.unit, b.quantity)}`)}
+      {row('Labour', b.labour, b.labourRate === null ? 'No labour rate set' : `${b.labourOwn ? `${qtyFmt(b.labourMinutes)} min ÷ 60 × ${qtyFmt(b.labourStaff)} staff × ${pounds(b.labourRate)}/h × ${batchText}` : ''}${b.labourFromSub ? ` + ${pounds(b.labourFromSub)} from sub-recipes` : ''}`)}
+      {row('Packaging', b.packaging, `${pounds(b.quantity ? b.packaging / b.quantity : 0, 2)} per ${unitWord(b.unit, 1)} × ${qtyFmt(b.quantity)}`)}
       {row('Gas & electricity', b.energy, `per batch × ${batchText}`)}
       {b.water > 0 && row('Water', b.water, `per batch × ${batchText}`)}
       {b.otherFixed > 0 && row('Other production costs', b.otherFixed, `per batch × ${batchText}`)}
       {row('Production subtotal', b.productionSubtotal, 'Food + labour + packaging + energy + water + other', true)}
-      {row(b.overheadMode === 'percent' ? `Overheads (${b.overheadPct}% of production subtotal)` : b.overheadMode === 'fixed' ? 'Overheads (fixed per batch)' : 'Overheads (none)', b.overhead, b.overheadMode === 'percent' ? `${pounds(b.productionSubtotal)} × ${b.overheadPct}% = ${(b.productionSubtotal * (b.overheadPct ?? 0) / 100 / 100).toFixed(4)} → rounded` : undefined)}
+      {row(b.overheadMode === 'percent' ? `Overheads (${b.overheadPct}% of production subtotal)` : b.overheadMode === 'fixed' ? 'Overheads (fixed per batch)' : 'Overheads (none)', b.overhead, b.overheadMode === 'percent' ? `${pounds(b.productionSubtotal)} × ${b.overheadPct}% = £${(b.productionSubtotal * (b.overheadPct ?? 0) / 100 / 100).toFixed(4)} → ${pounds(b.overhead)}` : undefined)}
       {row('Total production cost', b.total, undefined, true)}
       <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg bg-cream-100 p-2 text-xs">
         <div><p className="text-ink/55">Cost per {unitWord(b.unit, 1)}</p><p className="text-base font-semibold text-emerald-900">{perUnitFmt(b.perUnit)}</p><p className="text-ink/45">{pounds(b.total)} ÷ {qtyFmt(b.quantity)}</p></div>

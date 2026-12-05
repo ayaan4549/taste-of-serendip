@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Plus, Search, Star, TrendingDown } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { analysePrice, chosenPrice, costForSale, costPerBase, costRecipe, latestBySupplier, PACK_UNITS, pounds, PURCHASE_UNITS, toBase, UNIT_FACTORS, type BaseUnit, type CostingData } from '@/lib/costing'
+import { analysePrice, chosenPrice, unitSaleCost, costPerBase, costRecipe, latestBySupplier, PACK_UNITS, pounds, PURCHASE_UNITS, toBase, UNIT_FACTORS, type BaseUnit, type CostingData } from '@/lib/costing'
 import { formatDate, toPence, toPounds } from '@/lib/format'
 import { Field, Modal, useToast } from '../shared'
 import { type Costing, type IngredientRow, type Supplier } from './data'
@@ -40,7 +40,7 @@ async function recordImpact(c: Costing, ing: IngredientRow, newRow: Costing['pri
     for (const l of c.links.filter((x) => x.recipe_id === rid)) {
       const t = c.targets.find((x) => x.type === l.target_type && x.id === l.target_id)
       if (!t || t.price === null) continue
-      const cs = costForSale(l, 1, after, c.settings)
+      const cs = unitSaleCost(l, after, c.settings)
       const a = analysePrice(t.price, cs.cost, cs.food, c.settings, l.target_pct ?? undefined)
       if (a.status === 'below_cost' || a.status === 'below_min') alerts.push({ kind: a.status === 'below_cost' ? 'below_cost' : 'below_minimum', recipe_id: rid, target_type: l.target_type, target_id: l.target_id, message: `${t.name} at ${pounds(t.price)} is now ${a.status === 'below_cost' ? 'below cost' : 'below your minimum margin'} (cost ${pounds(cs.cost, 3)}).`, new_value: a.marginPct })
     }

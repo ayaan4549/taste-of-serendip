@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { analysePrice, bulkTiers, costForSale, costPerBase, costRecipe, chosenPrice, latestBySupplier, roundP, suggestPrices, toBase, type CostingData, type Ingredient, type PriceRow, type Recipe, type RecipeLine, type Settings } from './costing'
+import { analysePrice, bulkTiers, costForSale, unitSaleCost, costPerBase, costRecipe, chosenPrice, latestBySupplier, roundP, suggestPrices, toBase, type CostingData, type Ingredient, type PriceRow, type Recipe, type RecipeLine, type Settings } from './costing'
 
 const S: Settings = { labour_rate_pence: 1250, overhead_pct: 5, target_food_cost_pct: 30, target_margin_pct: 60, min_margin_pct: 20, round_to_pence: 10, alert_threshold_pct: 5, vat_registered: false, vat_rate_pct: 20, prices_include_vat: true }
 const ing = (id: string, base: 'g' | 'ml' | 'each' = 'g', extra: Partial<Ingredient> = {}): Ingredient => ({ id, name: id, base_unit: base, density_g_per_ml: null, costing_basis: 'latest', preferred_supplier_id: null, ...extra })
@@ -95,6 +95,11 @@ test('bulk tiers reconcile and warn', () => {
   assert.equal(t[2].analysis.marginPct!.toFixed(1), '27.7')
   assert.equal(t[0].analysis.marginPct!.toFixed(1), '35.3')
   assert.equal(costForSale({ ...link, extra_packaging_pence: 80 }, 2, data, S).extraPackaging, 160)
+  // A menu price for ONE piece uses the average from a standard batch, not a whole batch of labour
+  assert.equal(unitSaleCost(link, data, S).cost, 73.8)
+  assert.equal(unitSaleCost({ ...link, units_per_sale: 10, extra_packaging_pence: 25 }, data, S).cost, 763)
+  // An actual order of 10 pieces from a whole-batch recipe carries one batch of work
+  assert.equal(costForSale(link, 10, data, S).breakdown.batches, 1)
 })
 
 test('VAT: margin uses net price when registered and prices include VAT', () => {

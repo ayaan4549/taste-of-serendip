@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Route, Routes, useOutletContext } from 'react-router-dom'
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Lock, RefreshCw } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { analysePrice, costForSale, costPerBase, latestBySupplier, pounds, pct, suggestPrices } from '@/lib/costing'
+import { analysePrice, unitSaleCost, costPerBase, latestBySupplier, pounds, pct, suggestPrices } from '@/lib/costing'
 import { formatDate } from '@/lib/format'
 import { PageHeader } from '../shared'
 import { useCosting, safeCost, perUnitFmt, unitWord, StatusBadge, type Costing } from './data'
@@ -56,8 +56,8 @@ export function dishRows(c: Costing): DishRow[] {
     const t = c.targets.find((x) => x.type === l.target_type && x.id === l.target_id)
     const r = c.recipes.find((x) => x.id === l.recipe_id)
     if (!t || !r) continue
-    let cs: ReturnType<typeof costForSale>
-    try { cs = costForSale(l, 1, c.data, c.settings) } catch { continue }
+    let cs: ReturnType<typeof unitSaleCost>
+    try { cs = unitSaleCost(l, c.data, c.settings) } catch { continue }
     const sg = suggestPrices(cs.cost, cs.food, c.settings, l.pricing_method === 'food_cost' ? { foodCostPct: l.target_pct ?? undefined } : { marginPct: l.target_pct ?? undefined })
     const a = t.price !== null ? analysePrice(t.price, cs.cost, cs.food, c.settings, l.target_pct ?? undefined) : null
     out.push({ linkId: l.id, name: t.name, recipe: r.name, price: t.price, cost: cs.cost, food: cs.food, profit: a ? a.profit : null, margin: a ? a.marginPct : null, status: a ? a.status : 'no_price', suggested: (l.pricing_method === 'food_cost' ? sg.byFoodCost?.rounded : sg.byMargin?.rounded) ?? null, minimum: sg.minimum })

@@ -123,7 +123,7 @@ export interface Breakdown {
   recipeId: string; name: string; quantity: number; unit: YieldUnit; batches: number; scale: number
   lines: LineResult[]
   ingredientSubtotal: number; wastagePct: number; wastage: number; foodCost: number
-  labour: number; labourOwn: number; labourFromSub: number; labourRate: number | null
+  labour: number; labourOwn: number; labourFromSub: number; labourRate: number | null; labourMinutes: number; labourStaff: number
   packaging: number; energy: number; water: number; otherFixed: number
   productionSubtotal: number; overheadMode: Recipe['overhead_mode']; overheadPct: number | null; overhead: number
   total: number; perUnit: number; foodPerUnit: number
@@ -202,7 +202,7 @@ export function costRecipe(recipeId: string, data: CostingData, settings: Settin
   return {
     recipeId: r.id, name: r.name, quantity: qty, unit: r.yield_unit, batches, scale, lines,
     ingredientSubtotal, wastagePct: w, wastage: foodCost - ingredientSubtotal, foodCost,
-    labour, labourOwn, labourFromSub: subLabour, labourRate: rate, packaging, energy, water, otherFixed,
+    labour, labourOwn, labourFromSub: subLabour, labourRate: rate, labourMinutes: r.labour_minutes, labourStaff: r.labour_staff || 1, packaging, energy, water, otherFixed,
     productionSubtotal, overheadMode: r.overhead_mode, overheadPct: ohPct, overhead, total,
     perUnit: total / qty, foodPerUnit: foodCost / qty,
     subPerUnit: { food: foodCost / qty, labour: labour / qty, energy: energy / qty, water: water / qty, other: otherFixed / qty },
@@ -251,21 +251,30 @@ export function suggestPrices(cost: number, food: number, s: Settings, opts: { f
 
 export interface PriceLink { id: string; target_type: 'menu_item' | 'variant' | 'bulk_option'; target_id: string; recipe_id: string; units_per_sale: number; extra_packaging_pence: number; pricing_method: 'food_cost' | 'margin' | 'manual'; target_pct: number | null; manual_price_pence: number | null }
 
-/** Cost of `saleQty` sale units (e.g. 3 trays) for a price link, using recipe scaling. */
+/**
+ * Average cost of ONE sale unit, from a standard batch (cost per unit × units per sale + extra packaging).
+ * Used for menu prices: one portion never carries a whole batch's labour.
+ */
+export function unitSaleCost(link: Pick<PriceLink, 'recipe_id' | 'units_per_sale' | 'extra_packaging_pence'>, data: CostingData, s: Settings) {
+  const b = costRecipe(link.recipe_id, data, s)
+  return { breakdown: b, cost: b.perUnit * link.units_per_sale + link.extra_packaging_pence, food: b.foodPerUnit * link.units_per_sale, extraPackaging: link.extra_packaging_pence }
+}
+
+/** Cost of an actual order quantity (e.g. 3 trays, 75 rolls), scaling the recipe (whole batches if the recipe says so). */
 export function costForSale(link: Pick<PriceLink, 'recipe_id' | 'units_per_sale' | 'extra_packaging_pence'>, saleQty: number, data: CostingData, s: Settings) {
   const b = costRecipe(link.recipe_id, data, s, link.units_per_sale * saleQty)
   const extra = roundP(link.extra_packaging_pence * saleQty)
   return { breakdown: b, cost: b.total + extra, food: b.foodCost, extraPackaging: extra }
 }
 
-export interface Tier { qty: number; discountPct: number; listPrice: number; price: number; cost: number; food: number; analysis: PriceAnalysis; minimum: number }
+export interface Tier { qty: number; discountPct: number; listPrice: number; price: number; cost: number; food: number; batches: number; analysis: PriceAnalysis; minimum: number }
 /** Quantity tiers for bulk/event pricing with optional discounts. `unitPrice` is per sale unit. */
 export function bulkTiers(link: PriceLink, unitPrice: number, tiers: { qty: number; discountPct: number }[], data: CostingData, s: Settings): Tier[] {
   return tiers.map(({ qty, discountPct }) => {
     const listPrice = unitPrice * qty
     const price = roundP(listPrice * (1 - discountPct / 100))
-    const { cost, food } = costForSale(link, qty, data, s)
-    return { qty, discountPct, listPrice, price, cost, food, analysis: analysePrice(price, cost, food, s), minimum: suggestPrices(cost, food, s).minimum }
+    const { cost, food, breakdown } = costForSale(link, qty, data, s)
+    return { qty, discountPct, listPrice, price, cost, food, batches: breakdown.batches, analysis: analysePrice(price, cost, food, s), minimum: suggestPrices(cost, food, s).minimum }
   })
 }
 
