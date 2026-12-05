@@ -499,18 +499,18 @@ function DepositModal({ title, o, busy, withDate, onClose, onSubmit }: { title: 
     callFunction<{ suggested_deposit_pence: number; deposit_percent: number }>('admin-orders', { action: 'suggest_deposit', order_id: o.id }, true).then((s) => { setSuggest(s); setDeposit(toPounds(s.suggested_deposit_pence)) }).catch(() => setDeposit(toPounds(o.suggested_deposit_pence ?? 0)))
   }, [o.id, o.suggested_deposit_pence])
   const pence = toPence(deposit)
-  const valid = pence !== null && pence >= 0 && pence <= o.total_pence && (pence === 0 || pence >= 30)
+  const valid = pence !== null && pence >= 30 && pence <= o.total_pence
   return (
     <Modal title={title} onClose={onClose}>
       <p className="mb-3 text-sm">Order total: <strong>{gbp(o.total_pence)}</strong>{suggest && <> · suggested deposit ({suggest.deposit_percent}% plus any dish rules): <strong>{gbp(suggest.suggested_deposit_pence)}</strong></>}</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Deposit to request (£)" hint="Set 0 to confirm without a deposit (you'll need to record a payment or mark it yourself)."><input value={deposit} onChange={(e) => setDeposit(e.target.value)} inputMode="decimal" className="input" /></Field>
+        <Field label="Deposit to request (£)" hint="At least £0.30. The order is confirmed once this is paid."><input value={deposit} onChange={(e) => setDeposit(e.target.value)} inputMode="decimal" className="input" /></Field>
         <Field label="Deposit due by" hint="Leave empty to use your default deadline."><input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className="input" /></Field>
         <Field label="Balance due by (optional)"><input type="datetime-local" value={balanceDue} onChange={(e) => setBalanceDue(e.target.value)} className="input" /></Field>
         {withDate && <Field label="Date (change if agreed with customer)"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" /></Field>}
         {withDate && <div className="grid grid-cols-2 gap-2"><Field label="From"><input type="time" value={start} onChange={(e) => setStart(e.target.value)} className="input" /></Field><Field label="To"><input type="time" value={end} onChange={(e) => setEnd(e.target.value)} className="input" /></Field></div>}
       </div>
-      {pence !== null && pence > 0 && pence < 30 && <p className="mt-2 text-sm text-chilli">Card payments must be at least £0.30.</p>}
+      {pence !== null && pence < 30 && <p className="mt-2 text-sm text-chilli">Card payments must be at least £0.30.</p>}
       <p className="mt-3 rounded-lg bg-cream-100 p-3 text-xs text-ink/70">The order becomes “Accepted – Awaiting Deposit”. It's only confirmed once the deposit is verified (by Stripe, or recorded by an admin).</p>
       <div className="mt-4 flex justify-end gap-2"><button onClick={onClose} className="btn-ghost">Back</button>
         <button disabled={busy || !valid} onClick={() => onSubmit({ deposit_pence: pence, deposit_due_at: fromLocalInput(due), balance_due_at: fromLocalInput(balanceDue), ...(withDate ? { scheduled_date: date !== o.scheduled_date ? date : undefined, slot_start: start !== o.slot_start.slice(0, 5) ? start : undefined, slot_end: end !== o.slot_end.slice(0, 5) ? end : undefined } : {}) })} className="btn-primary">{busy ? 'Saving…' : title}</button>
