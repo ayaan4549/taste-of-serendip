@@ -161,12 +161,14 @@ Deno.serve(async (req) => {
         const depositDue = iso(body.deposit_due_at, "deposit deadline") ?? new Date(Date.now() + (s?.deposit_due_hours ?? 48) * 3600_000).toISOString();
         const balanceDue = iso(body.balance_due_at, "balance deadline");
         // The kitchen sheet and reports read order_items, so the sent quote becomes the order lines
-        await db.from("order_items").delete().eq("order_id", o.id);
+        // Add the new lines first; only remove the old ones once that has worked
+        const { data: oldItems } = await db.from("order_items").select("id").eq("order_id", o.id);
         const { error } = await db.from("order_items").insert(lines.map((l: any) => ({
           order_id: o.id, menu_item_id: l.menu_item_id, item_name: l.description, unit: l.unit, quantity: l.quantity,
           unit_price_pence: l.unit_price_pence, line_total_pence: l.unit_price_pence * l.quantity,
         })));
         if (error) throw error;
+        if (oldItems?.length) await db.from("order_items").delete().in("id", oldItems.map((x: any) => x.id));
         const revised = !!o.quote_sent_at;
         const updated = await apply(db, o, {
           status: "awaiting_deposit", deposit_pence: deposit, deposit_due_at: depositDue, balance_due_at: balanceDue,

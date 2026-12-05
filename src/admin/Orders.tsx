@@ -424,7 +424,7 @@ export function OrderDetail() {
 
           <div className="card p-5 text-sm">
             <h3 className="mb-2 font-semibold text-emerald-900">History</h3>
-            <ul className="space-y-1.5">{o.order_status_history.map((h, i) => <li key={i}><span className="text-ink/50">{formatDateTime(h.created_at)}</span> · {STATUS_LABELS[h.status] ?? h.status}{h.note && <span className="block text-xs text-ink/60">{h.note}</span>}</li>)}</ul>
+            <ul className="space-y-1.5">{o.order_status_history.map((h, i) => <li key={i}><span className="text-ink/50">{formatDateTime(h.created_at)}</span> · {STATUS_LABELS[h.status] ?? h.status}{h.note && !/^[a-z_]+$/.test(h.note) && <span className="block text-xs text-ink/60">{h.note}</span>}</li>)}</ul>
           </div>
         </div>
       </div>
