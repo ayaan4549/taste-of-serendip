@@ -18,6 +18,17 @@ export function useOrdersRealtime(onChange: (e: { eventType: string; new: Record
 
 let audioCtx: AudioContext | null = null
 
+const SOUND_KEY = 'tos-admin-sound'
+/** Whether this device wants the new-order chime (remembered on this device). */
+export function soundWanted() {
+  try { return localStorage.getItem(SOUND_KEY) === '1' } catch { return false }
+}
+export function setSoundWanted(on: boolean) {
+  try { localStorage.setItem(SOUND_KEY, on ? '1' : '0') } catch { /* private mode */ }
+  if (on) enableSound()
+}
+export const soundReady = () => !!audioCtx && audioCtx.state === 'running'
+
 /** Unlocks sound (browsers only allow audio after a click). */
 export function enableSound() {
   try {

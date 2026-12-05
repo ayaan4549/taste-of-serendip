@@ -2,6 +2,7 @@
 // Verifies Stripe's signature, ignores duplicate events and checks the amount paid matches the order total.
 import { adminClient, safeEqual } from "../_shared/common.ts";
 import { sendOrderConfirmation } from "../_shared/email.ts";
+import { notifyNewOrder } from "../_shared/notify.ts";
 
 async function verifySignature(payload: string, header: string, secret: string): Promise<boolean> {
   const parts = Object.fromEntries(header.split(",").map((p) => p.split("=") as [string, string]).filter((p) => p.length === 2).map(([k, v]) => [k, v]));
@@ -57,7 +58,10 @@ Deno.serve(async (req) => {
         if (wasCancelled) {
           await db.from("order_status_history").insert({ order_id: order.id, status: "cancelled", note: "Payment received after the order was cancelled. Refund or reinstate this order." });
         } else {
-          await sendOrderConfirmation(db, order.id, `${site}/track?order=${encodeURIComponent(order.order_number)}`);
+          await Promise.all([
+            sendOrderConfirmation(db, order.id, `${site}/track?order=${encodeURIComponent(order.order_number)}`),
+            notifyNewOrder(db, order.id),
+          ]);
         }
         break;
       }

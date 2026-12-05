@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { formatDate, gbp, londonToday } from '@/lib/format'
 import { PAYMENT_LABELS, STATUS_LABELS, type OrderStatus, type PaymentStatus } from '@/lib/types'
 import { PageHeader, statusColour, useToast } from './shared'
-import { enableSound, playChime, useOrdersRealtime } from './realtime'
+import { playChime, setSoundWanted, soundWanted, useOrdersRealtime } from './realtime'
 
 interface LiveOrder {
   id: string; order_number: string; customer_name: string; customer_phone: string
@@ -37,7 +37,7 @@ function nextActions(o: LiveOrder): { to: OrderStatus; label: string }[] {
 export default function LiveOrders() {
   const [orders, setOrders] = useState<LiveOrder[]>([])
   const [scope, setScope] = useState<'today' | 'upcoming'>('today')
-  const [sound, setSound] = useState(false)
+  const [sound, setSound] = useState(soundWanted())
   const [connected, setConnected] = useState(true)
   const [flash, setFlash] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -60,7 +60,6 @@ export default function LiveOrders() {
     if (seen.current) {
       const fresh = newIds.filter((id) => !seen.current!.has(id))
       if (fresh.length) {
-        playChime()
         const o = rows.find((r) => r.id === fresh[0])
         setFlash(`New order ${o?.order_number ?? ''} from ${o?.customer_name ?? ''}`)
       }
@@ -93,11 +92,11 @@ export default function LiveOrders() {
             <button key={s} onClick={() => setScope(s)} className={`rounded-full px-4 py-1.5 text-sm font-medium ${scope === s ? 'bg-emerald-800 text-cream-50' : 'text-ink/70'}`}>{s === 'today' ? 'Today' : 'Upcoming'}</button>
           ))}
         </div>
-        <button onClick={() => { if (sound) setSound(false); else if (enableSound()) { setSound(true); playChime() } }} className={sound ? 'btn-primary' : 'btn-outline'}>
+        <button onClick={() => { const v = !sound; setSound(v); setSoundWanted(v); if (v) playChime() }} className={sound ? 'btn-primary' : 'btn-outline'}>
           {sound ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}{sound ? 'Sound on' : 'Turn on sound'}
         </button>
       </PageHeader>
-      {!sound && <p className="mb-4 text-sm text-ink/60">Tap <strong>Turn on sound</strong> to hear a chime for new orders. Keep this page open on the kitchen tablet.</p>}
+      {!sound && <p className="mb-4 text-sm text-ink/60">Tap <strong>Turn on sound</strong> to hear a chime for new orders on this device. For alerts when the dashboard is closed, tap the bell (top right) and turn on notifications.</p>}
       {flash && (
         <button onClick={() => setFlash(null)} className="mb-4 flex w-full items-center gap-3 rounded-xl bg-gold-400 p-4 text-left font-semibold text-emerald-950 animate-pulse">
           <Bell className="h-5 w-5" /> {flash} (tap to dismiss)

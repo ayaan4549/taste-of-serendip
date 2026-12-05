@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
 import { LayoutDashboard, ClipboardList, UtensilsCrossed, Truck, Clock, Tag, BarChart3, Settings, FileText, LogOut, Menu as MenuIcon, X, Radio, FolderTree, CalendarHeart, Users, ShoppingBag, CreditCard, Wheat, ShieldCheck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Logo } from '@/components/Logo'
 import { useAdminSession } from './shared'
+import { OrderAlerts } from './OrderAlerts'
 
 // Staff see only the order screens; everything that changes prices, payments, delivery, content or accounts is admin-only.
 const NAV = [
@@ -58,6 +59,13 @@ const adminOnlyPath = (p: string) => NAV.some((n) => n.adminOnly && (p === n.to 
 export default function AdminLayout() {
   const { session, role, loading } = useAdminSession()
   const { pathname } = useLocation()
+  // Lets the dashboard be added to a phone's home screen as "Serendip Kitchen" (needed for iPhone notifications)
+  useEffect(() => {
+    const link = document.createElement('link')
+    link.rel = 'manifest'; link.href = '/admin.webmanifest'
+    document.head.appendChild(link)
+    return () => link.remove()
+  }, [])
   const [open, setOpen] = useState(false)
 
   if (loading) return <div className="flex min-h-screen items-center justify-center text-ink/60">Loading…</div>
@@ -101,7 +109,8 @@ export default function AdminLayout() {
         <button onClick={() => setOpen(!open)} className="p-2 text-cream-50" aria-label="Menu">{open ? <X /> : <MenuIcon />}</button>
       </div>
       {open && <div className="pattern-bg lg:hidden no-print">{links}</div>}
-      <main className="min-w-0 flex-1 p-4 sm:p-8">{role === 'staff' && adminOnlyPath(pathname) ? <p className="card p-6">This section is for administrators only.</p> : <Outlet context={{ role }} />}</main>
+      <div className="fixed right-16 top-2.5 z-40 rounded-full bg-white shadow-md ring-1 ring-emerald-900/10 lg:right-6 lg:top-4 no-print"><OrderAlerts /></div>
+      <main className="min-w-0 flex-1 p-4 sm:p-8 lg:pr-20">{role === 'staff' && adminOnlyPath(pathname) ? <p className="card p-6">This section is for administrators only.</p> : <Outlet context={{ role }} />}</main>
     </div>
   )
 }

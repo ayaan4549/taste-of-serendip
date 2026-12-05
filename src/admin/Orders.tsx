@@ -5,7 +5,7 @@ import { supabase, callFunction } from '@/lib/supabase'
 import { formatDate, formatDateTime, gbp, londonToday } from '@/lib/format'
 import { PAYMENT_LABELS, STATUS_LABELS, type OrderStatus, type PaymentStatus } from '@/lib/types'
 import { PageHeader, statusColour, useToast } from './shared'
-import { playChime, useOrdersRealtime } from './realtime'
+import { useOrdersRealtime } from './realtime'
 
 export interface OrderRow {
   id: string
@@ -51,7 +51,6 @@ export function Overview() {
 
   useEffect(() => { void load(); const t = setInterval(load, 60000); return () => clearInterval(t) }, [load])
   useOrdersRealtime(() => { void load() })
-  useEffect(() => { if (alert) playChime() }, [alert])
   const [weekend, setWeekend] = useState<{ name: string; service_date: string; sold: number; max_orders: number | null; reason: string | null }[]>([])
   useEffect(() => {
     void (async () => {

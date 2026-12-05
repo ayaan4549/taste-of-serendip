@@ -5,6 +5,7 @@ import {
   sha256Hex, timeToMinutes, UserError,
 } from "../_shared/common.ts";
 import { sendOrderConfirmation } from "../_shared/email.ts";
+import { notifyNewOrder } from "../_shared/notify.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 type Fulfilment = "collection" | "delivery";
@@ -403,7 +404,10 @@ async function createOrder(db: SupabaseClient, s: any, body: any, req: Request) 
   const confirmUrl = `${site}/order/confirmation?order=${encodeURIComponent(orderNumber)}&token=${token}`;
 
   if (method === "pay_on_collection") {
-    await sendOrderConfirmation(db, order.id, `${site}/track?order=${encodeURIComponent(orderNumber)}`);
+    await Promise.all([
+      sendOrderConfirmation(db, order.id, `${site}/track?order=${encodeURIComponent(orderNumber)}`),
+      notifyNewOrder(db, order.id),
+    ]);
     return { order_number: orderNumber, confirmation_url: confirmUrl };
   }
 
