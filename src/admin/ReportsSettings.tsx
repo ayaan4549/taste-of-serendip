@@ -6,7 +6,13 @@ import { invalidate } from '@/lib/data'
 import { gbp, londonToday } from '@/lib/format'
 import type { Settings } from '@/lib/types'
 import { Field, Modal, PageHeader, Toggle, useToast } from './shared'
-import type { Summary } from './Payments'
+interface Summary {
+  requests: number; pending: number; accepted: number; declined: number; awaiting_deposit: number
+  confirmed_orders: number; confirmed_value_pence: number; average_order_pence: number; collection_orders: number; delivery_orders: number
+  menu_orders: number; weekend_orders: number; special_orders: number
+  deposits_received_pence: number; balances_received_pence: number; stripe_received_pence: number; manual_received_pence: number
+  refunds_pence: number; outstanding_balance_pence: number; cancelled: number; demand: { item_name: string; quantity: number }[]
+}
 
 // ---------------- Reports ----------------
 interface Row { period: string; orders: number; revenue_pence: number; collection_orders: number; delivery_orders: number }
@@ -28,9 +34,9 @@ export function ReportsAdmin() {
 
   const load = useCallback(async () => {
     const [r, b, s] = await Promise.all([
-      supabase.rpc('admin_sales_report', { _from: from, _to: to, _bucket: bucket }),
-      supabase.rpc('admin_best_sellers', { _from: from, _to: to, _limit: 10 }),
-      supabase.rpc('admin_report_summary', { _from: from, _to: to }),
+      supabase.rpc('admin_sales_report_v2', { _from: from, _to: to, _bucket: bucket }),
+      supabase.rpc('admin_best_sellers_v2', { _from: from, _to: to, _limit: 10 }),
+      supabase.rpc('admin_report_v2', { _from: from, _to: to }),
     ])
     const err = r.error ?? b.error ?? s.error
     if (err) { setError(err.message); return }
@@ -55,15 +61,20 @@ export function ReportsAdmin() {
     ['Last 12 months', () => { setFrom(daysAgo(364)); setTo(londonToday()); setBucket('month') }],
   ]
 
+  const n = (v: unknown) => Number(v ?? 0)
   const cards: [string, string, string?][] = sum ? [
-    ['Sales (completed orders)', gbp(Number(sum.completed_sales_pence)), 'Paid by card or pay on collection; excludes cancelled and refunded'],
-    ['Orders', String(sum.completed_sales_orders), `${sum.orders_total} checkouts started in total`],
-    ['Average order value', sum.completed_sales_orders ? gbp(Math.round(Number(sum.completed_sales_pence) / Number(sum.completed_sales_orders))) : '–'],
+    ['Confirmed orders', String(sum.confirmed_orders), `${gbp(n(sum.confirmed_value_pence))} order value · placed in this period`],
+    ['Average order value', sum.confirmed_orders ? gbp(n(sum.average_order_pence)) : '–'],
+    ['Requests received', String(sum.requests), `${sum.accepted} accepted · ${sum.declined} declined · ${sum.pending} still pending`],
+    ['Awaiting deposit', String(sum.awaiting_deposit), 'Accepted but not yet confirmed'],
+    ['Deposits received', gbp(n(sum.deposits_received_pence))],
+    ['Balances received', gbp(n(sum.balances_received_pence))],
+    ['Card (confirmed by Stripe)', gbp(n(sum.stripe_received_pence))],
+    ['Cash / bank (manually verified)', gbp(n(sum.manual_received_pence)), 'Recorded by an administrator'],
+    ['Refunds', gbp(n(sum.refunds_pence)), `${sum.cancelled} cancelled orders`],
+    ['Balances outstanding now', gbp(n(sum.outstanding_balance_pence)), 'All confirmed orders, any date'],
     ['Collection / Delivery', `${sum.collection_orders} / ${sum.delivery_orders}`],
-    ['Card payments captured', gbp(Number(sum.card_captured_pence)), 'Money taken through Stripe'],
-    ['Pay on collection', gbp(Number(sum.pay_on_collection_pence)), `${sum.pay_on_collection_orders} orders, paid in person`],
-    ['Refunds', gbp(Number(sum.refunded_pence)), `${sum.refunded_orders} orders`],
-    ['Cancelled', String(sum.cancelled_orders), `Plus ${sum.abandoned_orders} unpaid checkouts and ${sum.pending_orders} still awaiting payment (not counted as sales)`],
+    ['By category', `${sum.menu_orders} menu · ${sum.weekend_orders} weekend · ${sum.special_orders} special · ${Math.max(0, sum.confirmed_orders - sum.menu_orders - sum.weekend_orders - sum.special_orders)} event`],
   ] : []
 
   return (
@@ -86,7 +97,7 @@ export function ReportsAdmin() {
       <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
         <div className="card p-5">
           <h2 className="mb-4 font-display text-xl font-semibold text-emerald-900">{bucket === 'day' ? 'Daily' : bucket === 'week' ? 'Weekly' : 'Monthly'} sales</h2>
-          {rows.length === 0 ? <p className="text-sm text-ink/50">No completed orders in this period.</p> : (
+          {rows.length === 0 ? <p className="text-sm text-ink/50">No confirmed orders in this period.</p> : (
             <ul className="space-y-2">
               {rows.map((r) => (
                 <li key={r.period} className="grid grid-cols-[90px_1fr_110px] items-center gap-3 text-sm">
@@ -101,22 +112,23 @@ export function ReportsAdmin() {
         </div>
         <div className="space-y-6">
           <div className="card p-5">
-            <h2 className="mb-4 font-display text-xl font-semibold text-emerald-900">Best-selling dishes</h2>
+            <h2 className="mb-4 font-display text-xl font-semibold text-emerald-900">Best-selling dishes (confirmed)</h2>
             <ol className="space-y-2 text-sm">
               {best.map((b, i) => <li key={b.item_name} className="flex justify-between gap-2"><span>{i + 1}. {b.item_name}</span><span className="text-ink/60">{b.quantity} sold · {gbp(Number(b.revenue_pence))}</span></li>)}
               {!best.length && <li className="text-ink/50">No sales yet.</li>}
             </ol>
           </div>
           <div className="card p-5">
-            <h2 className="mb-4 font-display text-xl font-semibold text-emerald-900">Weekend set menu sales</h2>
-            <ul className="space-y-2 text-sm">
-              {(sum?.weekend_menus ?? []).map((w) => <li key={w.item_name} className="flex justify-between gap-2"><span>{w.item_name}</span><span className="text-ink/60">{w.quantity} sold · {gbp(Number(w.revenue_pence))}</span></li>)}
-              {!sum?.weekend_menus?.length && <li className="text-ink/50">No weekend set menu sales in this period.</li>}
-            </ul>
+            <h2 className="mb-1 font-display text-xl font-semibold text-emerald-900">Most requested dishes</h2>
+            <p className="mb-3 text-xs text-ink/55">Includes requests not yet confirmed: useful for spotting demand.</p>
+            <ol className="space-y-2 text-sm">
+              {(sum?.demand ?? []).map((d, i) => <li key={d.item_name} className="flex justify-between gap-2"><span>{i + 1}. {d.item_name}</span><span className="text-ink/60">{d.quantity}</span></li>)}
+              {!sum?.demand?.length && <li className="text-ink/50">No requests in this period.</li>}
+            </ol>
           </div>
         </div>
       </div>
-      <p className="mt-4 text-xs text-ink/50">Sales only count orders that were paid by card (confirmed by Stripe) or placed as pay on collection, and exclude cancelled and refunded orders. Unpaid and abandoned checkouts are never counted as sales. Dates use UK time and the day the order was placed.</p>
+      <p className="mt-4 text-xs text-ink/50">Sales charts count only confirmed orders (deposit verified) by the date they are for, and exclude requests, declined and cancelled orders. Payment figures use the date money was received. Test orders are always excluded. Card payments are only counted once Stripe confirms them; cash and bank transfers are counted when an administrator records them.</p>
     </div>
   )
 }

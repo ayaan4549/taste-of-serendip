@@ -1,17 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
-import { LayoutDashboard, ClipboardList, UtensilsCrossed, Truck, Clock, Tag, BarChart3, Settings, FileText, LogOut, Menu as MenuIcon, X, Radio, FolderTree, CalendarHeart, Users, ShoppingBag, CreditCard, Wheat, ShieldCheck } from 'lucide-react'
+import { LayoutDashboard, ClipboardList, UtensilsCrossed, Truck, Clock, Tag, BarChart3, Settings, FileText, LogOut, Menu as MenuIcon, X, Radio, FolderTree, CalendarHeart, Users, ShoppingBag, CreditCard, Wheat, ShieldCheck, ChefHat, Wallet, SlidersHorizontal } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Logo } from '@/components/Logo'
 import { useAdminSession } from './shared'
+import { PauseOrdersButton } from './OrderingSettings'
 import { OrderAlerts } from './OrderAlerts'
 
 // Staff see only the order screens; everything that changes prices, payments, delivery, content or accounts is admin-only.
 const NAV = [
   { to: '/admin', label: 'Dashboard Overview', Icon: LayoutDashboard, end: true, group: 'Orders' },
   { to: '/admin/live', label: 'Live Orders', Icon: Radio, group: 'Orders' },
-  { to: '/admin/orders', label: 'All Orders', Icon: ClipboardList, group: 'Orders' },
+  { to: '/admin/orders', label: 'Orders & Requests', Icon: ClipboardList, group: 'Orders' },
+  { to: '/admin/kitchen', label: 'Kitchen Prep', Icon: ChefHat, group: 'Orders' },
+  { to: '/admin/balances', label: 'Outstanding Balances', Icon: Wallet, adminOnly: true, group: 'Orders' },
   { to: '/admin/menu', label: 'Menu Management', Icon: UtensilsCrossed, adminOnly: true, group: 'Menu' },
+  { to: '/admin/prices', label: 'Prices & Availability', Icon: Tag, adminOnly: true, group: 'Menu' },
   { to: '/admin/categories', label: 'Categories', Icon: FolderTree, adminOnly: true, group: 'Menu' },
   { to: '/admin/weekend', label: 'Weekend Set Menus', Icon: CalendarHeart, adminOnly: true, group: 'Menu' },
   { to: '/admin/offers', label: 'Special Offers', Icon: Tag, adminOnly: true, group: 'Menu' },
@@ -20,9 +24,10 @@ const NAV = [
   { to: '/admin/delivery', label: 'Delivery Management', Icon: Truck, adminOnly: true, group: 'Business' },
   { to: '/admin/collection', label: 'Collection Management', Icon: ShoppingBag, adminOnly: true, group: 'Business' },
   { to: '/admin/hours', label: 'Opening Hours', Icon: Clock, adminOnly: true, group: 'Business' },
-  { to: '/admin/payments', label: 'Payment Management', Icon: CreditCard, adminOnly: true, group: 'Business' },
+  { to: '/admin/payments', label: 'Payments', Icon: CreditCard, adminOnly: true, group: 'Business' },
   { to: '/admin/reports', label: 'Sales & Reports', Icon: BarChart3, adminOnly: true, group: 'Business' },
   { to: '/admin/content', label: 'Website Content', Icon: FileText, adminOnly: true, group: 'Settings' },
+  { to: '/admin/ordering', label: 'Ordering & Deposits', Icon: SlidersHorizontal, adminOnly: true, group: 'Settings' },
   { to: '/admin/settings', label: 'Restaurant Settings', Icon: Settings, adminOnly: true, group: 'Settings' },
   { to: '/admin/accounts', label: 'Administrator Accounts', Icon: ShieldCheck, adminOnly: true, group: 'Settings' },
 ]
@@ -114,7 +119,10 @@ export default function AdminLayout() {
       </div>
       {open && <div className="pattern-bg lg:hidden no-print">{links}</div>}
       <div className="fixed right-16 top-2.5 z-40 rounded-full bg-white shadow-md ring-1 ring-emerald-900/10 lg:right-6 lg:top-4 no-print"><OrderAlerts /></div>
-      <main className="min-w-0 flex-1 p-4 sm:p-8 lg:pr-20">{role === 'staff' && adminOnlyPath(pathname) ? <p className="card p-6">This section is for administrators only.</p> : <Outlet context={{ role }} />}</main>
+      <main className="min-w-0 flex-1 p-4 sm:p-8 lg:pr-20">
+        <div className="mb-3 flex justify-end no-print"><PauseOrdersButton role={role} /></div>
+        {role === 'staff' && adminOnlyPath(pathname) ? <p className="card p-6">This section is for administrators only.</p> : <Outlet context={{ role }} />}
+      </main>
     </div>
   )
 }

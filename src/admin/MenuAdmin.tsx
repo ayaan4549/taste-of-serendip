@@ -128,6 +128,7 @@ export function CategoryEditor({ cat, onClose, onSaved, toast, count }: { cat: C
 }
 
 interface VariantDraft { id?: string; name: string; price: string; is_default: boolean; is_available: boolean }
+interface BulkDraft { id?: string; unit: string; label: string; servings: string; price: string; min_qty: string; max_qty: string; notice: string; is_active: boolean }
 interface ExtraDraft { id?: string; name: string; price: string; kind: 'extra' | 'accompaniment'; max_quantity: number; is_available: boolean }
 
 export function DishEditor({ item, categories, allergens, onClose, onSaved, toast, setMenu = false, defaultCategoryId, onCreated }: { item: MenuItem | null; categories: Category[]; allergens: Allergen[]; onClose: () => void; onSaved: () => void; toast: Toast; setMenu?: boolean; defaultCategoryId?: string; onCreated?: (id: string) => Promise<void> }) {
@@ -137,7 +138,21 @@ export function DishEditor({ item, categories, allergens, onClose, onSaved, toas
     spice_level: item?.spice_level ?? 0, dietary_labels: item?.dietary_labels ?? [], dietary_verified: item?.dietary_verified ?? false,
     allergens_verified: item?.allergens_verified ?? false, allergen_notes: item?.allergen_notes ?? '', sort_order: item?.sort_order ?? 99,
     includes: (item?.includes ?? []).join('\n'), available_days: item?.available_days ?? ([] as number[]),
+    deposit_mode: item?.deposit_fixed_pence != null ? 'fixed' : item?.deposit_percent != null ? 'percent' : 'default',
+    deposit_percent: item?.deposit_percent != null ? String(item.deposit_percent) : '', deposit_fixed: toPounds(item?.deposit_fixed_pence ?? null),
+    max_qty: item?.max_qty_per_order != null ? String(item.max_qty_per_order) : '', prep_notice: item?.prep_notice_hours != null ? String(item.prep_notice_hours) : '',
+    prep_minutes: item?.prep_minutes != null ? String(item.prep_minutes) : '', bulk_enabled: item?.bulk_enabled ?? false,
   })
+  const [bulk, setBulk] = useState<BulkDraft[]>([])
+  const [bulkLoaded, setBulkLoaded] = useState<string[]>([])
+  useEffect(() => {
+    if (!item) return
+    void supabase.from('bulk_options').select('*').eq('menu_item_id', item.id).order('sort_order').then(({ data }) => {
+      const list = (data ?? []) as { id: string; unit: string; label: string; servings_estimate: number | null; price_pence: number | null; min_qty: number; max_qty: number | null; prep_notice_hours: number | null; is_active: boolean }[]
+      setBulk(list.map((b) => ({ id: b.id, unit: b.unit, label: b.label, servings: b.servings_estimate != null ? String(b.servings_estimate) : '', price: toPounds(b.price_pence), min_qty: String(b.min_qty), max_qty: b.max_qty != null ? String(b.max_qty) : '', notice: b.prep_notice_hours != null ? String(b.prep_notice_hours) : '', is_active: b.is_active })))
+      setBulkLoaded(list.map((b) => b.id))
+    })
+  }, [item])
   const [alg, setAlg] = useState<Record<string, 'contains' | 'may_contain' | undefined>>(Object.fromEntries((item?.item_allergens ?? []).map((a) => [a.allergen_id, a.presence])))
   const [variants, setVariants] = useState<VariantDraft[]>((item?.item_variants ?? []).sort((a, b) => a.sort_order - b.sort_order).map((v) => ({ id: v.id, name: v.name, price: toPounds(v.price_pence), is_default: v.is_default, is_available: v.is_available })))
   const [extras, setExtras] = useState<ExtraDraft[]>((item?.item_extras ?? []).sort((a, b) => a.sort_order - b.sort_order).map((e) => ({ id: e.id, name: e.name, price: toPounds(e.price_pence), kind: e.kind, max_quantity: e.max_quantity, is_available: e.is_available })))
@@ -157,6 +172,17 @@ export function DishEditor({ item, categories, allergens, onClose, onSaved, toas
   async function save() {
     if (!f.name.trim()) return toast.fail({ message: 'Please enter a name' })
     if (f.price.trim() && toPence(f.price) === null) return toast.fail({ message: 'Price must be a number, e.g. 9.50' })
+    const intOrNull = (v: string, min: number, max: number) => { if (!v.trim()) return null; const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= min && n <= max ? n : NaN }
+    const depPct = f.deposit_mode === 'percent' ? intOrNull(f.deposit_percent, 1, 100) : null
+    const depFixed = f.deposit_mode === 'fixed' ? toPence(f.deposit_fixed) : null
+    const maxQty = intOrNull(f.max_qty, 1, 1000), notice = intOrNull(f.prep_notice, 0, 2160), mins = intOrNull(f.prep_minutes, 0, 1440)
+    if ([depPct, maxQty, notice, mins].some((n) => Number.isNaN(n)) || (f.deposit_mode === 'percent' && depPct === null) || (f.deposit_mode === 'fixed' && depFixed === null)) return toast.fail({ message: 'Check the ordering rules: deposit, maximum quantity and notice must be whole numbers.' })
+    for (const b of bulk) {
+      if (!b.label.trim()) return toast.fail({ message: 'Each bulk option needs a label, e.g. "Large tray (serves 15-20)".' })
+      if (b.price.trim() && toPence(b.price) === null) return toast.fail({ message: `Bulk price for "${b.label}" must be a number.` })
+      const mn = Math.floor(Number(b.min_qty) || 1), mx = b.max_qty.trim() ? Math.floor(Number(b.max_qty)) : null
+      if (mx !== null && mx < mn) return toast.fail({ message: `Maximum must be at least the minimum for "${b.label}".` })
+    }
     setBusy(true)
     try {
       const payload = {
@@ -165,6 +191,7 @@ export function DishEditor({ item, categories, allergens, onClose, onSaved, toas
         spice_level: f.spice_level || null, dietary_labels: f.dietary_labels, dietary_verified: f.dietary_verified,
         allergens_verified: f.allergens_verified, allergen_notes: f.allergen_notes.trim() || null, sort_order: f.sort_order,
         includes: f.includes.split('\n').map((x) => x.trim()).filter(Boolean),
+        deposit_percent: depPct, deposit_fixed_pence: depFixed, max_qty_per_order: maxQty, prep_notice_hours: notice, prep_minutes: mins, bulk_enabled: f.bulk_enabled,
         // Set menu days come from the Weekend Set Menu settings, so they are not overwritten here
         ...(setMenu ? {} : { available_days: f.available_days.length && f.available_days.length < 7 ? f.available_days : null }),
       }
@@ -200,6 +227,15 @@ export function DishEditor({ item, categories, allergens, onClose, onSaved, toas
         if (!e.name.trim()) continue
         const p = { menu_item_id: id!, name: e.name.trim(), price_pence: toPence(e.price), kind: e.kind, max_quantity: e.max_quantity, is_available: e.is_available, sort_order: i }
         const { error } = e.id ? await supabase.from('item_extras').update(p).eq('id', e.id) : await supabase.from('item_extras').insert(p)
+        if (error) throw error
+      }
+      // Bulk & catering options
+      const keepB = bulk.filter((b) => b.id).map((b) => b.id!)
+      const oldB = bulkLoaded.filter((x) => !keepB.includes(x))
+      if (oldB.length) { const { error } = await supabase.from('bulk_options').delete().in('id', oldB); if (error) throw error }
+      for (const [i, b] of bulk.entries()) {
+        const p = { menu_item_id: id!, unit: b.unit, label: b.label.trim(), servings_estimate: b.servings.trim() ? Math.max(1, Math.floor(Number(b.servings))) : null, price_pence: toPence(b.price), min_qty: Math.max(1, Math.floor(Number(b.min_qty) || 1)), max_qty: b.max_qty.trim() ? Math.floor(Number(b.max_qty)) : null, prep_notice_hours: b.notice.trim() ? Math.max(0, Math.floor(Number(b.notice))) : null, is_active: b.is_active, sort_order: i }
+        const { error } = b.id ? await supabase.from('bulk_options').update(p).eq('id', b.id) : await supabase.from('bulk_options').insert(p)
         if (error) throw error
       }
       onSaved()
@@ -311,6 +347,43 @@ export function DishEditor({ item, categories, allergens, onClose, onSaved, toas
           <p className="mb-2 text-xs text-ink/50">Enter 0 for a free accompaniment. Leave the price blank to hide it until confirmed.</p>
           <button onClick={() => setExtras([...extras, { name: '', price: '', kind: 'extra', max_quantity: 3, is_available: true }])} className="btn-ghost py-2"><Plus className="h-4 w-4" /> Add extra</button>
         </fieldset>
+
+        <fieldset className="rounded-xl border border-emerald-900/10 p-4">
+          <legend className="px-1 font-semibold text-emerald-900">Ordering rules</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Deposit for this dish"><select className="input" value={f.deposit_mode} onChange={(e) => setF({ ...f, deposit_mode: e.target.value })}><option value="default">Use the default deposit %</option><option value="percent">A different % for this dish</option><option value="fixed">A fixed amount per item</option></select></Field>
+            {f.deposit_mode === 'percent' && <Field label="Deposit %"><input className="input" type="number" min={1} max={100} value={f.deposit_percent} onChange={(e) => setF({ ...f, deposit_percent: e.target.value })} /></Field>}
+            {f.deposit_mode === 'fixed' && <Field label="Deposit per item (£)"><input className="input" inputMode="decimal" value={f.deposit_fixed} onChange={(e) => setF({ ...f, deposit_fixed: e.target.value })} /></Field>}
+            <Field label="Max quantity per order" hint="Empty = no limit"><input className="input" type="number" min={1} value={f.max_qty} onChange={(e) => setF({ ...f, max_qty: e.target.value })} /></Field>
+            <Field label="Notice needed (hours)" hint="Empty = the normal minimum notice"><input className="input" type="number" min={0} value={f.prep_notice} onChange={(e) => setF({ ...f, prep_notice: e.target.value })} /></Field>
+            <Field label="Preparation time (minutes)" hint="For your planning; not shown to customers"><input className="input" type="number" min={0} value={f.prep_minutes} onChange={(e) => setF({ ...f, prep_minutes: e.target.value })} /></Field>
+          </div>
+        </fieldset>
+
+        {!setMenu && (
+          <fieldset className="rounded-xl border border-emerald-900/10 p-4">
+            <legend className="px-1 font-semibold text-emerald-900">Bulk &amp; catering</legend>
+            <Toggle checked={f.bulk_enabled} onChange={(v) => setF({ ...f, bulk_enabled: v })} label="Offer this dish for event catering" hint="Customers can order it on the Event Catering page using the sizes below." />
+            {bulk.map((b, i) => {
+              const upd = (p: Partial<BulkDraft>) => setBulk(bulk.map((x, j) => (j === i ? { ...x, ...p } : x)))
+              return (
+                <div key={b.id ?? i} className="mb-2 mt-2 grid gap-2 rounded-lg bg-cream-100 p-2 sm:grid-cols-12">
+                  <select className="input py-2 sm:col-span-2" value={b.unit} onChange={(e) => upd({ unit: e.target.value })} aria-label="Unit"><option value="piece">Piece</option><option value="portion">Portion</option><option value="tray">Tray</option><option value="platter">Platter</option></select>
+                  <input className="input py-2 sm:col-span-4" placeholder='Label, e.g. "Large tray (serves 15-20)"' value={b.label} onChange={(e) => upd({ label: e.target.value })} aria-label="Label" />
+                  <input className="input py-2 sm:col-span-2" inputMode="decimal" placeholder="£ (empty = quote)" value={b.price} onChange={(e) => upd({ price: e.target.value })} aria-label="Price" />
+                  <input className="input py-2 sm:col-span-2" type="number" min={1} placeholder="Serves" value={b.servings} onChange={(e) => upd({ servings: e.target.value })} aria-label="Serves about" />
+                  <button onClick={() => setBulk(bulk.filter((_, j) => j !== i))} className="p-2 text-chilli sm:col-span-2" aria-label="Remove bulk option"><Trash2 className="h-4 w-4" /></button>
+                  <input className="input py-2 sm:col-span-2" type="number" min={1} placeholder="Min" value={b.min_qty} onChange={(e) => upd({ min_qty: e.target.value })} aria-label="Minimum quantity" />
+                  <input className="input py-2 sm:col-span-2" type="number" min={1} placeholder="Max" value={b.max_qty} onChange={(e) => upd({ max_qty: e.target.value })} aria-label="Maximum quantity" />
+                  <input className="input py-2 sm:col-span-3" type="number" min={0} placeholder="Notice (hours)" value={b.notice} onChange={(e) => upd({ notice: e.target.value })} aria-label="Notice hours" />
+                  <label className="flex items-center gap-2 text-sm sm:col-span-3"><input type="checkbox" checked={b.is_active} onChange={(e) => upd({ is_active: e.target.checked })} /> Offered</label>
+                </div>
+              )
+            })}
+            <button onClick={() => setBulk([...bulk, { unit: 'tray', label: '', servings: '', price: '', min_qty: '1', max_qty: '', notice: '', is_active: true }])} className="btn-ghost py-2"><Plus className="h-4 w-4" /> Add size / unit</button>
+            <p className="mt-1 text-xs text-ink/50">Leave the price empty and customers see “price on quote”. Only priced options give customers an estimate.</p>
+          </fieldset>
+        )}
 
         <div className="flex justify-between gap-2 border-t border-emerald-900/10 pt-4">
           {item ? <button onClick={remove} className="btn-ghost !text-chilli"><Trash2 className="h-4 w-4" /> Delete</button> : <span />}

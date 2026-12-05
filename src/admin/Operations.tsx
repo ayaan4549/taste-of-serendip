@@ -225,7 +225,8 @@ export function HoursAdmin() {
   const toast = useToast()
   const { s, save } = useSettingsRow(toast)
   const [hours, setHours] = useState<OpeningHour[]>([])
-  const [closures, setClosures] = useState<{ id: string; closure_date: string; reason: string | null }[]>([])
+  const [closures, setClosures] = useState<{ id: string; closure_date: string; reason: string | null; applies_to: string }[]>([])
+  const [newApplies, setNewApplies] = useState('all')
   const [newDate, setNewDate] = useState('')
   const [newReason, setNewReason] = useState('')
 
@@ -248,9 +249,9 @@ export function HoursAdmin() {
   }
   async function addClosure() {
     if (!newDate) return
-    const { error } = await supabase.from('holiday_closures').insert({ closure_date: newDate, reason: newReason || null })
+    const { error } = await supabase.from('holiday_closures').insert({ closure_date: newDate, reason: newReason || null, applies_to: newApplies })
     if (error) return toast.fail(error)
-    setNewDate(''); setNewReason(''); void load()
+    setNewDate(''); setNewReason(''); setNewApplies('all'); void load()
   }
 
   return (
@@ -288,15 +289,17 @@ export function HoursAdmin() {
         <button onClick={saveHours} className="btn-primary mt-4">Save hours</button>
       </div>
       <div className="card p-5">
-        <h2 className="mb-3 font-display text-xl font-semibold text-emerald-900">Temporary closures &amp; holidays</h2>
+        <h2 className="mb-1 font-display text-xl font-semibold text-emerald-900">Blocked dates (closures &amp; holidays)</h2>
+        <p className="mb-3 text-sm text-ink/60">Block a date for everything, or only for one kind of order (e.g. fully booked for catering but still open for regular orders).</p>
         <div className="flex flex-wrap gap-2">
           <input type="date" className="input w-44" value={newDate} onChange={(e) => setNewDate(e.target.value)} />
           <input className="input flex-1" placeholder="Reason (optional)" value={newReason} onChange={(e) => setNewReason(e.target.value)} />
+          <select className="input w-auto" value={newApplies} onChange={(e) => setNewApplies(e.target.value)} aria-label="Applies to"><option value="all">All orders</option><option value="regular">Regular &amp; weekend only</option><option value="special">Special orders only</option><option value="event">Event catering only</option></select>
           <button onClick={addClosure} className="btn-primary"><Plus className="h-4 w-4" /> Add</button>
         </div>
         <ul className="mt-3 divide-y divide-emerald-900/5">
           {closures.map((c) => (
-            <li key={c.id} className="flex items-center justify-between py-2 text-sm"><span>{formatDate(c.closure_date)} {c.reason && `· ${c.reason}`}</span><button onClick={async () => { await supabase.from('holiday_closures').delete().eq('id', c.id); void load() }} className="text-chilli"><Trash2 className="h-4 w-4" /></button></li>
+            <li key={c.id} className="flex items-center justify-between py-2 text-sm"><span>{formatDate(c.closure_date)} {c.reason && `· ${c.reason}`} <span className="chip ml-1 bg-cream-200">{({ all: 'All orders', regular: 'Regular & weekend', special: 'Special orders', event: 'Event catering' } as Record<string, string>)[c.applies_to] ?? c.applies_to}</span></span><button onClick={async () => { await supabase.from('holiday_closures').delete().eq('id', c.id); void load() }} className="text-chilli"><Trash2 className="h-4 w-4" /></button></li>
           ))}
           {!closures.length && <li className="py-2 text-sm text-ink/50">No upcoming closures.</li>}
         </ul>

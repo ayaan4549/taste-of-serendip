@@ -80,6 +80,12 @@ export interface MenuItem {
   available_days: number[] | null
   includes: string[]
   hidden_from_menu?: boolean
+  deposit_percent?: number | null
+  deposit_fixed_pence?: number | null
+  max_qty_per_order?: number | null
+  prep_notice_hours?: number | null
+  prep_minutes?: number | null
+  bulk_enabled?: boolean
   item_variants: Variant[]
   item_extras: Extra[]
   item_allergens: (ItemAllergen & { allergens: { name: string } | null })[]

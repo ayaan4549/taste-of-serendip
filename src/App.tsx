@@ -19,6 +19,10 @@ const OrderDetail = lazy(() => import('@/admin/Orders').then((m) => ({ default: 
 const MenuAdmin = lazy(() => import('@/admin/MenuAdmin'))
 const DeliveryAdmin = lazy(() => import('@/admin/Operations').then((m) => ({ default: m.DeliveryAdmin })))
 const CollectionAdmin = lazy(() => import('@/admin/Operations').then((m) => ({ default: m.CollectionAdmin })))
+const KitchenPrep = lazy(() => import('@/admin/Kitchen').then((m) => ({ default: m.KitchenPrep })))
+const Balances = lazy(() => import('@/admin/Kitchen').then((m) => ({ default: m.Balances })))
+const Prices = lazy(() => import('@/admin/Prices'))
+const OrderingSettings = lazy(() => import('@/admin/OrderingSettings'))
 const LiveOrders = lazy(() => import('@/admin/LiveOrders'))
 const Categories = lazy(() => import('@/admin/Categories'))
 const WeekendMenus = lazy(() => import('@/admin/WeekendMenus'))
@@ -67,6 +71,10 @@ export default function App() {
             <Route path="live" element={<LiveOrders />} />
             <Route path="orders" element={<OrdersList />} />
             <Route path="orders/:id" element={<OrderDetail />} />
+            <Route path="kitchen" element={<KitchenPrep />} />
+            <Route path="balances" element={<Balances />} />
+            <Route path="ordering" element={<OrderingSettings />} />
+            <Route path="prices" element={<Prices />} />
             <Route path="menu" element={<MenuAdmin />} />
             <Route path="categories" element={<Categories />} />
             <Route path="weekend" element={<WeekendMenus />} />

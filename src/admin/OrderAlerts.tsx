@@ -21,7 +21,7 @@ export function OrderAlerts() {
   const load = useCallback(async () => {
     const { data } = await supabase.from('orders')
       .select('id, order_number, customer_name, fulfilment, slot_start, scheduled_date, total_pence')
-      .eq('status', 'new').in('payment_status', LIVE_PAYMENT)
+      .or(`status.in.(pending_approval,cancellation_requested),and(status.eq.new,payment_status.in.(${LIVE_PAYMENT.join(',')}))`)
       .order('created_at', { ascending: false }).limit(50)
     const rows = (data ?? []) as NewOrder[]
     if (seen.current) {
@@ -59,13 +59,13 @@ export function OrderAlerts() {
   return (
     <>
       <div className="relative">
-        <button onClick={() => setOpen((v) => !v)} className={`relative rounded-full p-2 ${orders.length ? 'bg-gold-400 text-emerald-950' : 'text-ink/70 hover:bg-emerald-900/5'}`} aria-label={`${orders.length} new orders`}>
+        <button onClick={() => setOpen((v) => !v)} className={`relative rounded-full p-2 ${orders.length ? 'bg-gold-400 text-emerald-950' : 'text-ink/70 hover:bg-emerald-900/5'}`} aria-label={`${orders.length} requests waiting`}>
           {orders.length ? <BellRing className="h-5 w-5 animate-pulse" /> : <Bell className="h-5 w-5" />}
           {orders.length > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-chilli px-1 text-[11px] font-bold text-white">{orders.length}</span>}
         </button>
         {open && (
           <div className="absolute right-0 z-50 mt-2 w-[min(92vw,360px)] rounded-2xl bg-white p-4 text-sm shadow-xl ring-1 ring-emerald-900/10">
-            <div className="mb-2 flex items-center justify-between"><p className="font-semibold text-emerald-900">New orders</p><button onClick={() => setOpen(false)} aria-label="Close"><X className="h-4 w-4" /></button></div>
+            <div className="mb-2 flex items-center justify-between"><p className="font-semibold text-emerald-900">Waiting for you</p><button onClick={() => setOpen(false)} aria-label="Close"><X className="h-4 w-4" /></button></div>
             {orders.length ? (
               <ul className="mb-3 max-h-60 space-y-2 overflow-y-auto">
                 {orders.map((o) => (
@@ -74,7 +74,7 @@ export function OrderAlerts() {
                   </Link></li>
                 ))}
               </ul>
-            ) : <p className="mb-3 text-ink/55">No new orders waiting.</p>}
+            ) : <p className="mb-3 text-ink/55">Nothing waiting.</p>}
             <Link to="/admin/live" onClick={() => setOpen(false)} className="btn-primary mb-3 w-full justify-center">Open Live Orders</Link>
             <div className="space-y-3 border-t border-emerald-900/10 pt-3">
               <button onClick={() => { const v = !sound; setSound(v); setSoundWanted(v); if (v) playChime() }} className="flex w-full items-center gap-2 text-left">
@@ -91,7 +91,7 @@ export function OrderAlerts() {
           <div className="flex items-start gap-3">
             <BellRing className="mt-0.5 h-6 w-6 shrink-0 text-gold-400" />
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">New order {popup.order_number}</p>
+              <p className="font-semibold">New request {popup.order_number}</p>
               <p className="text-sm text-cream-100/85">{popup.customer_name} · <span className="capitalize">{popup.fulfilment}</span> {popup.slot_start.slice(0, 5)} · {gbp(popup.total_pence)}</p>
               <div className="mt-3 flex gap-2">
                 <Link to={`/admin/orders/${popup.id}`} onClick={() => setPopup(null)} className="rounded-full bg-gold-400 px-4 py-1.5 text-sm font-semibold text-emerald-950">View order</Link>
