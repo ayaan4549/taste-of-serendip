@@ -4,14 +4,15 @@ import { useOpeningHours, useSettings } from '@/lib/data'
 const BASE = 'Taste of Serendip'
 
 /** Set the page title and meta description. */
+// The site-wide description from index.html, used when a page doesn't set its own
+const DEFAULT_DESCRIPTION = typeof document !== 'undefined' ? document.querySelector('meta[name="description"]')?.getAttribute('content') ?? '' : ''
+
 export function useSeo(title: string, description?: string) {
   useEffect(() => {
     document.title = title ? `${title} | ${BASE}` : `${BASE} | Sri Lankan Food in Glasgow`
-    if (description) {
-      let m = document.querySelector('meta[name="description"]')
-      if (!m) { m = document.createElement('meta'); m.setAttribute('name', 'description'); document.head.appendChild(m) }
-      m.setAttribute('content', description)
-    }
+    let m = document.querySelector('meta[name="description"]')
+    if (!m) { m = document.createElement('meta'); m.setAttribute('name', 'description'); document.head.appendChild(m) }
+    m.setAttribute('content', description || DEFAULT_DESCRIPTION)
   }, [title, description])
 }
 

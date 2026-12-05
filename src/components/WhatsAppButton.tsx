@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { MessageCircle, X } from 'lucide-react'
 import { useSettings } from '@/lib/data'
 import { whatsappLink } from '@/lib/format'
@@ -12,9 +13,12 @@ const OPTIONS = [
 export function WhatsAppButton() {
   const { data: s } = useSettings()
   const [open, setOpen] = useState(false)
+  const { pathname } = useLocation()
+  // Hidden at checkout on phones, where the floating button would cover form fields
   if (!s?.whatsapp_number) return null
+  const hideOnMobile = pathname.startsWith('/checkout')
   return (
-    <div className="fixed bottom-4 right-4 z-30 flex flex-col items-end gap-2 no-print">
+    <div className={`fixed bottom-4 right-4 z-30 flex-col items-end gap-2 no-print ${hideOnMobile ? 'hidden md:flex' : 'flex'}`}>
       {open && (
         <div className="card w-64 p-3 animate-fade-up">
           <p className="mb-2 px-1 text-sm font-semibold text-emerald-900">Chat with us on WhatsApp</p>

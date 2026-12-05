@@ -51,9 +51,9 @@ export default function App() {
             <Route path="contact" element={<ContactPage />} />
             <Route path="faq" element={<FaqPage />} />
             <Route path="allergens" element={<AllergensPage />} />
-            <Route path="privacy" element={<ContentPage slug="privacy" eyebrow="Legal" />} />
-            <Route path="terms" element={<ContentPage slug="terms" eyebrow="Legal" />} />
-            <Route path="refunds" element={<ContentPage slug="refunds" eyebrow="Legal" />} />
+            <Route path="privacy" element={<ContentPage key="privacy" slug="privacy" eyebrow="Legal" description="How Taste of Serendip collects, uses and protects your personal information." />} />
+            <Route path="terms" element={<ContentPage key="terms" slug="terms" eyebrow="Legal" description="Terms and conditions for ordering from Taste of Serendip, Glasgow." />} />
+            <Route path="refunds" element={<ContentPage key="refunds" slug="refunds" eyebrow="Legal" description="Refund and cancellation policy for Taste of Serendip orders." />} />
             <Route path="*" element={<NotFound />} />
           </Route>
           <Route path="admin" element={<AdminLayout />}>

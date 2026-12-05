@@ -64,6 +64,10 @@ export default function AdminLayout() {
     const link = document.createElement('link')
     link.rel = 'manifest'; link.href = '/admin.webmanifest'
     document.head.appendChild(link)
+    document.title = 'Kitchen dashboard | Taste of Serendip'
+    let robots = document.querySelector('meta[name="robots"]')
+    if (!robots) { robots = document.createElement('meta'); robots.setAttribute('name', 'robots'); document.head.appendChild(robots) }
+    robots.setAttribute('content', 'noindex, nofollow')
     return () => link.remove()
   }, [])
   const [open, setOpen] = useState(false)

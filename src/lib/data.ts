@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import type { Allergen, Category, MenuItem, OpeningHour, Settings, WeekendDate } from './types'
 
@@ -6,21 +6,23 @@ import type { Allergen, Category, MenuItem, OpeningHour, Settings, WeekendDate }
 const cache = new Map<string, unknown>()
 
 function useCached<T>(key: string, loader: () => Promise<T>) {
-  const [data, setData] = useState<T | undefined>(cache.get(key) as T | undefined)
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(!cache.has(key))
+  // Data is read from the shared cache for the CURRENT key, so switching pages (e.g. Privacy → Terms)
+  // never shows the previous page's content.
+  const [, bump] = useState(0)
+  const [loadingKey, setLoadingKey] = useState<string | null>(null)
+  const [error, setError] = useState<{ key: string; message: string } | null>(null)
+  const last = useRef<{ key: string; data: T } | null>(null)
 
   const reload = useCallback(async () => {
-    setLoading(true)
+    setLoadingKey(key)
     try {
-      const d = await loader()
-      cache.set(key, d)
-      setData(d)
+      cache.set(key, await loader())
       setError(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load data')
+      setError({ key, message: e instanceof Error ? e.message : 'Could not load data' })
     } finally {
-      setLoading(false)
+      setLoadingKey((k) => (k === key ? null : k))
+      bump((v) => v + 1)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
@@ -29,7 +31,11 @@ function useCached<T>(key: string, loader: () => Promise<T>) {
     if (!cache.has(key)) void reload()
   }, [key, reload])
 
-  return { data, error, loading, reload }
+  const cached = cache.has(key)
+  const data = cached ? (cache.get(key) as T) : last.current?.key === key ? last.current.data : undefined
+  if (cached) last.current = { key, data: data as T }
+  const err = error?.key === key ? error.message : null
+  return { data, error: err, loading: loadingKey === key || (!cached && data === undefined && !err), reload }
 }
 
 export const invalidate = (key?: string) => (key ? cache.delete(key) : cache.clear())
