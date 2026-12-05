@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
-import { LayoutDashboard, ClipboardList, UtensilsCrossed, Truck, Clock, Tag, BarChart3, Settings, FileText, LogOut, Menu as MenuIcon, X, Radio, FolderTree, CalendarHeart, Users, ShoppingBag, CreditCard, Wheat, ShieldCheck, ChefHat, Wallet, SlidersHorizontal } from 'lucide-react'
+import { LayoutDashboard, ClipboardList, UtensilsCrossed, Truck, Clock, Tag, BarChart3, Settings, FileText, LogOut, Menu as MenuIcon, X, Radio, FolderTree, CalendarHeart, Users, ShoppingBag, CreditCard, Wheat, ShieldCheck, ChefHat, Wallet, SlidersHorizontal, Calculator } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Logo } from '@/components/Logo'
 import { useAdminSession } from './shared'
@@ -16,6 +16,7 @@ const NAV = [
   { to: '/admin/balances', label: 'Outstanding Balances', Icon: Wallet, adminOnly: true, group: 'Orders' },
   { to: '/admin/menu', label: 'Menu Management', Icon: UtensilsCrossed, adminOnly: true, group: 'Menu' },
   { to: '/admin/prices', label: 'Prices & Availability', Icon: Tag, adminOnly: true, group: 'Menu' },
+  { to: '/admin/costing', label: 'Food Costing', Icon: Calculator, adminOnly: true, group: 'Menu' },
   { to: '/admin/categories', label: 'Categories', Icon: FolderTree, adminOnly: true, group: 'Menu' },
   { to: '/admin/weekend', label: 'Weekend Set Menus', Icon: CalendarHeart, adminOnly: true, group: 'Menu' },
   { to: '/admin/offers', label: 'Special Offers', Icon: Tag, adminOnly: true, group: 'Menu' },

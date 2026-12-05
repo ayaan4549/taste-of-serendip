@@ -6,6 +6,9 @@ import { formatDate, formatDateTime, gbp, londonToday, toPence, toPounds, whatsa
 import { OCCASION_LABEL, ORDER_TYPE_LABELS, PAYMENT_LABELS, STATUS_LABELS, UNIT_LABELS, type OrderStatus, type OrderType, type PaymentStatus } from '@/lib/types'
 import { Field, Modal, PageHeader, statusColour, useToast } from './shared'
 import { useOrdersRealtime } from './realtime'
+import { useCosting, type Costing } from './costing/data'
+import { costLines, snapshotOrderCosts, type CostLineIn } from './costing/quote'
+import { pounds as money, pct as pctFmt } from '@/lib/costing'
 
 export interface OrderRow {
   id: string; order_number: string; order_type: OrderType; is_test: boolean
@@ -195,7 +198,7 @@ export function OrdersList() {
 }
 
 // ===================================================================== Order detail
-interface QuoteLine { key: string; description: string; quantity: string; unit: string; price: string; menu_item_id: string | null; bulk_option_id: string | null }
+interface QuoteLine { key: string; description: string; quantity: string; unit: string; price: string; menu_item_id: string | null; bulk_option_id: string | null; cost?: string }
 interface FullOrder extends OrderRow {
   address_line1: string | null; address_line2: string | null; city: string | null; postcode: string | null
   delivery_instructions: string | null; order_notes: string | null; admin_notes: string | null
@@ -220,6 +223,7 @@ export function OrderDetail() {
   const { id } = useParams()
   const { role } = useOutletContext<{ role: string }>()
   const isAdmin = role === 'admin'
+  const { c: costing } = useCosting(isAdmin)
   const [o, setO] = useState<FullOrder | null>(null)
   const [allergens, setAllergens] = useState<Record<string, string[]>>({})
   const [busy, setBusy] = useState(false)
@@ -332,7 +336,7 @@ export function OrderDetail() {
             </div>
           )}
 
-          {special && isAdmin && <QuoteBuilder o={o} busy={busy} onSaved={load} onSend={() => setModal('send_quote')} toast={toast} />}
+          {special && isAdmin && <QuoteBuilder o={o} busy={busy} onSaved={load} onSend={() => setModal('send_quote')} toast={toast} costing={costing} />}
 
           {/* Kitchen ticket */}
           <div className="card p-5 print:shadow-none print:ring-0">
@@ -425,8 +429,8 @@ export function OrderDetail() {
         </div>
       </div>
 
-      {modal === 'accept' && <DepositModal title="Accept & request deposit" o={o} busy={busy} onClose={() => setModal(null)} withDate onSubmit={(b) => act('accept', b, 'Accepted. The customer has been asked for a deposit.')} />}
-      {modal === 'send_quote' && <DepositModal title="Send quote & request deposit" o={o} busy={busy} onClose={() => setModal(null)} onSubmit={(b) => act('send_quote', b, 'Quote sent')} />}
+      {modal === 'accept' && <DepositModal title="Accept & request deposit" o={o} busy={busy} onClose={() => setModal(null)} withDate onSubmit={async (b) => { const ok = await act('accept', b, 'Accepted. The customer has been asked for a deposit.'); if (ok && costing) await snapshotOrderCosts(costing, o.id, 'accepted', o.order_items.map((i) => ({ description: i.item_name, quantity: i.quantity, unit_price_pence: i.quantity ? Math.round(i.line_total_pence / i.quantity) : 0, menu_item_id: i.menu_item_id, variant_id: (i as { variant_id?: string | null }).variant_id ?? null }))) }} />}
+      {modal === 'send_quote' && <DepositModal title="Send quote & request deposit" o={o} busy={busy} onClose={() => setModal(null)} onSubmit={async (b) => { const ok = await act('send_quote', b, 'Quote sent'); if (ok && costing) { const { data: last } = await supabase.from('order_cost_snapshots').select('lines').eq('order_id', o.id).eq('event', 'quote_saved').order('created_at', { ascending: false }).limit(1).maybeSingle(); const manual = new Map(((last?.lines ?? []) as { description: string; manual_cost_each_pence: number | null }[]).map((x) => [x.description, x.manual_cost_each_pence])); await snapshotOrderCosts(costing, o.id, 'quote_sent', o.quote_lines.map((l) => ({ description: l.description, quantity: l.quantity, unit_price_pence: l.unit_price_pence, menu_item_id: l.menu_item_id, bulk_option_id: l.bulk_option_id, manual_cost_each_pence: manual.get(l.description) ?? null }))) } }} />}
       {modal === 'decline' && <ReasonModal title="Decline request" label="Reason (shown to the customer)" presets={DECLINE_REASONS} busy={busy} confirmText="Decline request" danger onClose={() => setModal(null)} onSubmit={(reason) => act('decline', { reason }, 'Request declined')} />}
       {modal === 'info' && <ReasonModal title="Ask for more information" label="Your question for the customer" busy={busy} confirmText="Send question" onClose={() => setModal(null)} onSubmit={(message) => act('request_info', { message }, 'Question saved')} long />}
       {modal === 'message' && <ReasonModal title="Message the customer" label="Message" busy={busy} confirmText="Save & send" onClose={() => setModal(null)} onSubmit={(message) => act('send_message', { message }, 'Message saved')} long />}
@@ -487,7 +491,7 @@ function ReasonModal({ title, label, presets, busy, confirmText, danger, long, o
   )
 }
 
-function DepositModal({ title, o, busy, withDate, onClose, onSubmit }: { title: string; o: FullOrder; busy: boolean; withDate?: boolean; onClose: () => void; onSubmit: (b: Record<string, unknown>) => void }) {
+function DepositModal({ title, o, busy, withDate, onClose, onSubmit }: { title: string; o: FullOrder; busy: boolean; withDate?: boolean; onClose: () => void; onSubmit: (b: Record<string, unknown>) => void | Promise<void> }) {
   const [suggest, setSuggest] = useState<{ suggested_deposit_pence: number; deposit_percent: number } | null>(null)
   const [deposit, setDeposit] = useState('')
   const [due, setDue] = useState('')
@@ -568,7 +572,7 @@ function RefundModal({ o, busy, onClose, onSubmit }: { o: FullOrder; busy: boole
 }
 
 interface BulkOpt { id: string; unit: string; label: string; price_pence: number | null; menu_item_id: string; menu_items: { name: string } | null }
-function QuoteBuilder({ o, busy, onSaved, onSend, toast }: { o: FullOrder; busy: boolean; onSaved: () => Promise<void>; onSend: () => void; toast: ReturnType<typeof useToast> }) {
+function QuoteBuilder({ o, busy, onSaved, onSend, toast, costing }: { o: FullOrder; busy: boolean; onSaved: () => Promise<void>; onSend: () => void; toast: ReturnType<typeof useToast>; costing: Costing | null }) {
   const locked = o.amount_paid_pence > 0 || !['pending_approval', 'info_requested', 'awaiting_deposit'].includes(o.status)
   const initial = useMemo<QuoteLine[]>(() => {
     if (o.quote_lines.length) return o.quote_lines.map((l) => ({ key: l.id, description: l.description, quantity: String(l.quantity), unit: l.unit ?? '', price: toPounds(l.unit_price_pence), menu_item_id: l.menu_item_id, bulk_option_id: l.bulk_option_id }))
@@ -581,6 +585,15 @@ function QuoteBuilder({ o, busy, onSaved, onSend, toast }: { o: FullOrder; busy:
   const [opts, setOpts] = useState<BulkOpt[]>([])
   const [saving, setSaving] = useState(false)
   useEffect(() => { setLines(initial) }, [initial])
+  // Manual cost estimates for lines without a recipe come from the last saved costing snapshot
+  useEffect(() => {
+    void supabase.from('order_cost_snapshots').select('lines').eq('order_id', o.id).eq('event', 'quote_saved').order('created_at', { ascending: false }).limit(1).maybeSingle().then(({ data }) => {
+      const m = new Map(((data?.lines ?? []) as { description: string; manual_cost_each_pence: number | null }[]).filter((x) => x.manual_cost_each_pence != null).map((x) => [x.description, toPounds(x.manual_cost_each_pence)]))
+      if (m.size) setLines((ls) => ls.map((l) => (m.has(l.description) && !l.cost ? { ...l, cost: m.get(l.description) } : l)))
+    })
+  }, [o.id, initial])
+  const costIn: CostLineIn[] = lines.map((l) => ({ description: l.description, quantity: Number(l.quantity) || 0, unit_price_pence: toPence(l.price) ?? 0, menu_item_id: l.menu_item_id, bulk_option_id: l.bulk_option_id, manual_cost_each_pence: l.cost ? toPence(l.cost) : null }))
+  const costed = costing ? costLines(costing, costIn) : null
   useEffect(() => { void supabase.from('bulk_options').select('id, unit, label, price_pence, menu_item_id, menu_items(name)').eq('is_active', true).order('sort_order').then(({ data }) => setOpts((data ?? []) as unknown as BulkOpt[])) }, [])
 
   const sub = lines.reduce((a, l) => a + (toPence(l.price) ?? 0) * (Number(l.quantity) || 0), 0)
@@ -592,6 +605,7 @@ function QuoteBuilder({ o, busy, onSaved, onSend, toast }: { o: FullOrder; busy:
     setSaving(true)
     try {
       await callFunction('admin-orders', { action: 'save_quote', order_id: o.id, lines: lines.map((l) => ({ description: l.description, quantity: Number(l.quantity), unit: l.unit || null, unit_price_pence: toPence(l.price), menu_item_id: l.menu_item_id, bulk_option_id: l.bulk_option_id })), delivery_fee_pence: toPence(delivery) ?? 0, discount_pence: toPence(discount) ?? 0, notes }, true)
+      if (costing) await snapshotOrderCosts(costing, o.id, 'quote_saved', costIn)
       toast.ok('Quote saved')
       await onSaved()
     } catch (e) { toast.fail(e) }
@@ -611,6 +625,24 @@ function QuoteBuilder({ o, busy, onSaved, onSend, toast }: { o: FullOrder; busy:
             <select disabled={locked} value={l.unit} onChange={(e) => set(l.key, { unit: e.target.value })} className="input py-2 sm:col-span-2" aria-label="Unit"><option value="">each</option>{Object.entries(UNIT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             <input disabled={locked} value={l.price} onChange={(e) => set(l.key, { price: e.target.value })} inputMode="decimal" className="input py-2 sm:col-span-2" placeholder="£ each" aria-label="Price each in pounds" />
             <button disabled={locked} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="btn-ghost !px-2 sm:col-span-1" aria-label="Remove line"><Trash2 className="h-4 w-4" /></button>
+            {costed && (() => {
+              const cl = costed.lines[lines.indexOf(l)]
+              if (!cl) return null
+              const st = cl.analysis?.status
+              return (
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-1 text-xs sm:col-span-12 ${st === 'below_cost' ? 'bg-red-50 text-chilli' : st === 'below_min' ? 'bg-amber-50 text-amber-900' : 'bg-cream-100 text-ink/70'}`}>
+                  {cl.source === 'recipe' ? <span>Cost {money(cl.cost!)} <span className="text-ink/45">(recipe)</span></span> : (
+                    <span className="flex items-center gap-1">Est. cost each £<input disabled={locked} value={l.cost ?? ''} onChange={(e) => set(l.key, { cost: e.target.value })} inputMode="decimal" className="input w-20 py-0.5 text-xs" aria-label="Estimated cost each" placeholder="?" /></span>
+                  )}
+                  {cl.suggestedEach !== null && <span>Suggested {money(cl.suggestedEach)} each</span>}
+                  {cl.minimumEach !== null && <span>Minimum {money(cl.minimumEach)} each</span>}
+                  {cl.analysis && <span className="font-semibold">Profit {money(cl.analysis.profit)} · margin {pctFmt(cl.analysis.marginPct)}</span>}
+                  {st === 'below_cost' && <span className="font-semibold">Below cost</span>}
+                  {st === 'below_min' && <span className="font-semibold">Below minimum margin</span>}
+                  {cl.source === 'none' && <span className="text-ink/45">No recipe linked: enter an estimated cost to see profit</span>}
+                </div>
+              )
+            })()}
           </div>
         ))}
       </div>
@@ -625,6 +657,13 @@ function QuoteBuilder({ o, busy, onSaved, onSend, toast }: { o: FullOrder; busy:
         <Field label="Discount (£)"><input disabled={locked} value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" className="input py-2" /></Field>
         <div className="self-end rounded-lg bg-cream-100 p-3 text-right"><p className="text-xs text-ink/55">Quote total</p><p className="text-xl font-semibold text-emerald-900">{gbp(total)}</p></div>
       </div>
+      {costed && (
+        <div className={`mt-3 rounded-lg p-3 text-sm ${costed.totals?.status === 'below_cost' ? 'bg-red-50' : costed.totals?.status === 'below_min' ? 'bg-amber-50' : 'bg-emerald-50'}`}>
+          <p className="font-semibold text-emerald-900">Before you send (admins only, never shown to the customer)</p>
+          {costed.totals ? <p>Food lines: price {money(costed.totals.price)} · estimated cost {money(costed.totals.cost)} · profit <strong>{money(costed.totals.profit)}</strong> · margin <strong>{pctFmt(costed.totals.marginPct)}</strong>{costed.uncosted > 0 && <span className="text-amber-800"> · {costed.uncosted} line(s) not costed yet</span>}</p> : <p className="text-ink/65">Add recipe links or estimated costs to see expected profit.</p>}
+          <p className="text-xs text-ink/55">Delivery and discount aren't included in these figures. Costs are frozen with the quote when you save and send it.</p>
+        </div>
+      )}
       <Field label="Notes for the customer (shown with the quote)"><textarea disabled={locked} value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className="input" maxLength={2000} /></Field>
       {!locked && (
         <div className="mt-3 flex flex-wrap gap-2">

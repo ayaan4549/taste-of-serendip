@@ -21,6 +21,7 @@ const DeliveryAdmin = lazy(() => import('@/admin/Operations').then((m) => ({ def
 const CollectionAdmin = lazy(() => import('@/admin/Operations').then((m) => ({ default: m.CollectionAdmin })))
 const KitchenPrep = lazy(() => import('@/admin/Kitchen').then((m) => ({ default: m.KitchenPrep })))
 const Balances = lazy(() => import('@/admin/Kitchen').then((m) => ({ default: m.Balances })))
+const CostingSection = lazy(() => import('@/admin/costing/Costing'))
 const Prices = lazy(() => import('@/admin/Prices'))
 const OrderingSettings = lazy(() => import('@/admin/OrderingSettings'))
 const LiveOrders = lazy(() => import('@/admin/LiveOrders'))
@@ -75,6 +76,7 @@ export default function App() {
             <Route path="balances" element={<Balances />} />
             <Route path="ordering" element={<OrderingSettings />} />
             <Route path="prices" element={<Prices />} />
+            <Route path="costing/*" element={<CostingSection />} />
             <Route path="menu" element={<MenuAdmin />} />
             <Route path="categories" element={<Categories />} />
             <Route path="weekend" element={<WeekendMenus />} />
