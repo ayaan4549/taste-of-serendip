@@ -11,7 +11,7 @@ import { OCCASIONS, UNIT_LABELS } from '@/lib/types'
 interface BulkOption {
   id: string; menu_item_id: string; unit: 'piece' | 'portion' | 'tray' | 'platter'; label: string; servings_estimate: number | null
   price_pence: number | null; min_qty: number; max_qty: number | null; prep_notice_hours: number | null
-  menu_items: { id: string; name: string; slug: string; image_url: string | null; prep_notice_hours: number | null; item_allergens: { presence: string; allergens: { name: string } | null }[] }
+  menu_items: { id: string; name: string; slug: string; image_url: string | null; prep_notice_hours: number | null; category_id?: string | null; item_allergens: { presence: string; allergens: { name: string } | null }[] }
 }
 interface Options {
   special: { enabled: boolean; notice_hours: number; max_days: number; intro: string | null }
@@ -69,6 +69,22 @@ function CateringForm({ kind }: { kind: 'special' | 'event' }) {
     for (const o of opts?.bulk_options ?? []) m.set(o.menu_item_id, [...(m.get(o.menu_item_id) ?? []), o])
     return [...m.values()]
   }, [opts])
+
+  // Dishes grouped under their menu categories, in menu order
+  const menuGroups = useMemo(() => {
+    const cats = menu?.categories ?? []
+    const items = menu?.items ?? []
+    const groups = cats.map((c) => ({ id: c.id, name: c.name, items: items.filter((m) => m.category_id === c.id) })).filter((g) => g.items.length)
+    const other = items.filter((m) => !cats.some((c) => c.id === m.category_id))
+    return other.length ? [...groups, { id: 'other', name: 'Other dishes', items: other }] : groups
+  }, [menu])
+  const dishGroups = useMemo(() => {
+    const cats = menu?.categories ?? []
+    const groups = cats.map((c) => ({ id: c.id, name: c.name, items: dishes.filter((d) => d[0].menu_items.category_id === c.id) })).filter((g) => g.items.length)
+    const other = dishes.filter((d) => !cats.some((c) => c.id === d[0].menu_items.category_id))
+    return other.length ? [...groups, { id: 'other', name: 'Other dishes', items: other }] : groups
+  }, [menu, dishes])
+  const firstMenuItem = menuGroups[0]?.items[0]
 
   const estimate = useMemo(() => {
     if (kind !== 'event' || !lines.length) return null
@@ -163,7 +179,7 @@ function CateringForm({ kind }: { kind: 'special' | 'event' }) {
                     <>
                       <div className="sm:col-span-5"><label className="label">Dish</label>
                         <select className="input" value={o?.menu_item_id ?? ''} onChange={(e) => { const first = opts.bulk_options.find((x) => x.menu_item_id === e.target.value); if (first) setLine(l.key, { bulk_option_id: first.id, unit: first.unit, quantity: String(first.min_qty) }) }}>
-                          {dishes.map((d) => <option key={d[0].menu_item_id} value={d[0].menu_item_id}>{d[0].menu_items.name}</option>)}
+                          {dishGroups.map((g) => <optgroup key={g.id} label={g.name}>{g.items.map((d) => <option key={d[0].menu_item_id} value={d[0].menu_item_id}>{d[0].menu_items.name}</option>)}</optgroup>)}
                         </select>
                       </div>
                       <div className="sm:col-span-4"><label className="label">Size / unit</label>
@@ -177,7 +193,7 @@ function CateringForm({ kind }: { kind: 'special' | 'event' }) {
                     <>
                       <div className="sm:col-span-5"><label className="label">Menu dish</label>
                         <select className="input" value={l.menu_item_id} onChange={(e) => setLine(l.key, { menu_item_id: e.target.value })}>
-                          {(menu?.items ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                          {menuGroups.map((g) => <optgroup key={g.id} label={g.name}>{g.items.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</optgroup>)}
                         </select>
                       </div>
                       <div className="sm:col-span-4"><label className="label">Unit</label><select className="input" value={l.unit} onChange={(e) => setLine(l.key, { unit: e.target.value })}>{Object.entries(UNIT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
@@ -200,7 +216,7 @@ function CateringForm({ kind }: { kind: 'special' | 'event' }) {
         </ul>
         <div className="mt-3 flex flex-wrap gap-2">
           {kind === 'event' && dishes.length > 0 && <button type="button" onClick={() => { const x = opts.bulk_options[0]; setLines((ls) => [...ls, { key: newKey(), mode: 'bulk', bulk_option_id: x.id, unit: x.unit, quantity: String(x.min_qty), notes: '' }]) }} className="btn-outline py-2"><Plus className="h-4 w-4" />Add a dish</button>}
-          {kind === 'special' && menu && menu.items.length > 0 && <button type="button" onClick={() => setLines((ls) => [...ls, { key: newKey(), mode: 'menu', menu_item_id: menu.items[0].id, unit: 'portion', quantity: '1', notes: '' }])} className="btn-outline py-2"><Plus className="h-4 w-4" />Add a menu dish</button>}
+          {kind === 'special' && firstMenuItem && <button type="button" onClick={() => setLines((ls) => [...ls, { key: newKey(), mode: 'menu', menu_item_id: firstMenuItem.id, unit: 'portion', quantity: '1', notes: '' }])} className="btn-outline py-2"><Plus className="h-4 w-4" />Add a menu dish</button>}
           <button type="button" onClick={() => setLines((ls) => [...ls, { key: newKey(), mode: 'custom', custom_name: '', unit: 'portion', quantity: '1', notes: '' }])} className="btn-outline py-2"><Plus className="h-4 w-4" />Request a dish not on the menu</button>
         </div>
         {kind === 'event' && !dishes.length && <p className="mt-3 rounded-lg bg-cream-100 p-3 text-sm">Our bulk catering list isn't online yet. Add the dishes you'd like as custom requests and we'll quote for them.</p>}
