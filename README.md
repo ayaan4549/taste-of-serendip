@@ -97,6 +97,30 @@ npm run dev
 
 ---
 
+## Kitchen dashboard (/admin)
+
+Sign in at `/admin`. **Administrators** see every section; **Staff** see only Dashboard Overview, Live Orders and All Orders.
+
+| Section | What it does |
+|---|---|
+| Dashboard Overview | Today's orders and sales, active orders, this week's weekend set menu bookings |
+| Live Orders | Updates by itself (Supabase Realtime) with an optional chime; move orders New → Accepted → Preparing → Ready / Out for delivery → Completed |
+| All Orders | Search by order number, name, email or phone; filter by status, type, payment and dates; CSV export; print; full status history and kitchen ticket per order |
+| Menu Management / Categories | Dishes, prices, portions, extras, photos, availability; category order and visibility |
+| Weekend Set Menus | Days, date range, order cut-off, maximum portions per day, allowed slots, delivery charge, sides; publish/unpublish and pause. The checkout server enforces all of these |
+| Special Offers | Discount codes |
+| Allergens & Ingredients | 14-allergen matrix per dish, ingredients, verification, printable chart |
+| Customers | Built from orders (admin only), with marketing consent and CSV export |
+| Delivery / Collection Management | Delivery areas, postcodes, charges, minimums; time slots, max orders per slot, pay on collection |
+| Opening Hours | Weekly hours, pause ordering, temporary closures |
+| Payment Management | Card / pay-on-collection switches, Stripe status, captured vs pending vs refunded, payment records |
+| Sales & Reports | Daily/weekly/monthly sales, order count, average order value, best sellers, weekend set menu sales, collection vs delivery, refunds and cancellations |
+| Website Content | Announcement banner, homepage text and photo, FAQs, policy pages, reviews, newsletter export |
+| Restaurant Settings | Ordering switches, business and contact details, social links, allergen notice, halal statement |
+| Administrator Accounts | Add staff/admins with a temporary password, change roles, reset passwords, remove access, activity (audit) log |
+
+Every change made in the dashboard is written to `admin_audit_log` automatically and cannot be edited.
+
 ## Before you open: owner checklist
 In `/admin`:
 1. **Menu:** add a price, description, photo and allergens to each dish, and tick the "verified" boxes only after checking recipes and supplier labels. Dishes without a price show "Price to be confirmed" and can't be ordered.
