@@ -1,21 +1,29 @@
 import { useState, type FormEvent } from 'react'
-import { NavLink, Outlet, Link } from 'react-router-dom'
-import { LayoutDashboard, ClipboardList, UtensilsCrossed, Truck, Clock, Tag, BarChart3, Settings, FileText, BookOpen, LogOut, Menu as MenuIcon, X } from 'lucide-react'
+import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
+import { LayoutDashboard, ClipboardList, UtensilsCrossed, Truck, Clock, Tag, BarChart3, Settings, FileText, LogOut, Menu as MenuIcon, X, Radio, FolderTree, CalendarHeart, Users, ShoppingBag, CreditCard, Wheat, ShieldCheck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Logo } from '@/components/Logo'
 import { useAdminSession } from './shared'
 
+// Staff see only the order screens; everything that changes prices, payments, delivery, content or accounts is admin-only.
 const NAV = [
-  { to: '/admin', label: 'Overview', Icon: LayoutDashboard, end: true },
-  { to: '/admin/orders', label: 'Orders', Icon: ClipboardList },
-  { to: '/admin/menu', label: 'Menu', Icon: UtensilsCrossed, adminOnly: true },
-  { to: '/admin/delivery', label: 'Delivery & Slots', Icon: Truck, adminOnly: true },
-  { to: '/admin/hours', label: 'Opening Hours', Icon: Clock, adminOnly: true },
-  { to: '/admin/promotions', label: 'Promotions', Icon: Tag, adminOnly: true },
-  { to: '/admin/reports', label: 'Reports', Icon: BarChart3 },
-  { to: '/admin/story', label: 'Our Story', Icon: BookOpen, adminOnly: true },
-  { to: '/admin/content', label: 'Pages & Reviews', Icon: FileText, adminOnly: true },
-  { to: '/admin/settings', label: 'Settings', Icon: Settings, adminOnly: true },
+  { to: '/admin', label: 'Dashboard Overview', Icon: LayoutDashboard, end: true, group: 'Orders' },
+  { to: '/admin/live', label: 'Live Orders', Icon: Radio, group: 'Orders' },
+  { to: '/admin/orders', label: 'All Orders', Icon: ClipboardList, group: 'Orders' },
+  { to: '/admin/menu', label: 'Menu Management', Icon: UtensilsCrossed, adminOnly: true, group: 'Menu' },
+  { to: '/admin/categories', label: 'Categories', Icon: FolderTree, adminOnly: true, group: 'Menu' },
+  { to: '/admin/weekend', label: 'Weekend Set Menus', Icon: CalendarHeart, adminOnly: true, group: 'Menu' },
+  { to: '/admin/offers', label: 'Special Offers', Icon: Tag, adminOnly: true, group: 'Menu' },
+  { to: '/admin/allergens', label: 'Allergens & Ingredients', Icon: Wheat, adminOnly: true, group: 'Menu' },
+  { to: '/admin/customers', label: 'Customers', Icon: Users, adminOnly: true, group: 'Business' },
+  { to: '/admin/delivery', label: 'Delivery Management', Icon: Truck, adminOnly: true, group: 'Business' },
+  { to: '/admin/collection', label: 'Collection Management', Icon: ShoppingBag, adminOnly: true, group: 'Business' },
+  { to: '/admin/hours', label: 'Opening Hours', Icon: Clock, adminOnly: true, group: 'Business' },
+  { to: '/admin/payments', label: 'Payment Management', Icon: CreditCard, adminOnly: true, group: 'Business' },
+  { to: '/admin/reports', label: 'Sales & Reports', Icon: BarChart3, adminOnly: true, group: 'Business' },
+  { to: '/admin/content', label: 'Website Content', Icon: FileText, adminOnly: true, group: 'Settings' },
+  { to: '/admin/settings', label: 'Restaurant Settings', Icon: Settings, adminOnly: true, group: 'Settings' },
+  { to: '/admin/accounts', label: 'Administrator Accounts', Icon: ShieldCheck, adminOnly: true, group: 'Settings' },
 ]
 
 function Login() {
@@ -45,8 +53,11 @@ function Login() {
   )
 }
 
+const adminOnlyPath = (p: string) => NAV.some((n) => n.adminOnly && (p === n.to || p.startsWith(`${n.to}/`))) || p.startsWith('/admin/story')
+
 export default function AdminLayout() {
   const { session, role, loading } = useAdminSession()
+  const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
 
   if (loading) return <div className="flex min-h-screen items-center justify-center text-ink/60">Loading…</div>
@@ -61,13 +72,19 @@ export default function AdminLayout() {
   }
 
   const nav = NAV.filter((n) => role === 'admin' || !n.adminOnly)
+  const groups = [...new Set(nav.map((n) => n.group))]
   const links = (
-    <nav className="space-y-1 p-3">
-      {nav.map(({ to, label, Icon, end }) => (
-        <NavLink key={to} to={to} end={end} onClick={() => setOpen(false)}
-          className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${isActive ? 'bg-gold-500 text-emerald-950' : 'text-cream-100/85 hover:bg-white/10'}`}>
-          <Icon className="h-5 w-5" />{label}
-        </NavLink>
+    <nav className="space-y-4 p-3">
+      {groups.map((g) => (
+        <div key={g} className="space-y-0.5">
+          <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gold-400/80">{g}</p>
+          {nav.filter((n) => n.group === g).map(({ to, label, Icon, end }) => (
+            <NavLink key={to} to={to} end={end} onClick={() => setOpen(false)}
+              className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${isActive ? 'bg-gold-500 text-emerald-950' : 'text-cream-100/85 hover:bg-white/10'}`}>
+              <Icon className="h-[18px] w-[18px] shrink-0" />{label}
+            </NavLink>
+          ))}
+        </div>
       ))}
       <button onClick={() => supabase.auth.signOut()} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-cream-100/70 hover:bg-white/10"><LogOut className="h-5 w-5" /> Sign out</button>
     </nav>
@@ -75,7 +92,7 @@ export default function AdminLayout() {
 
   return (
     <div className="min-h-screen bg-cream-100 lg:flex">
-      <aside className="pattern-bg hidden w-64 shrink-0 lg:block no-print">
+      <aside className="pattern-bg sticky top-0 hidden h-screen w-64 shrink-0 overflow-y-auto lg:block no-print">
         <div className="p-5"><Link to="/"><Logo light /></Link></div>
         {links}
       </aside>
@@ -84,7 +101,7 @@ export default function AdminLayout() {
         <button onClick={() => setOpen(!open)} className="p-2 text-cream-50" aria-label="Menu">{open ? <X /> : <MenuIcon />}</button>
       </div>
       {open && <div className="pattern-bg lg:hidden no-print">{links}</div>}
-      <main className="min-w-0 flex-1 p-4 sm:p-8"><Outlet context={{ role }} /></main>
+      <main className="min-w-0 flex-1 p-4 sm:p-8">{role === 'staff' && adminOnlyPath(pathname) ? <p className="card p-6">This section is for administrators only.</p> : <Outlet context={{ role }} />}</main>
     </div>
   )
 }

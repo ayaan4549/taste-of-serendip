@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
-import { ArrowLeft, Printer, RefreshCw, Search, BellRing } from 'lucide-react'
+import { ArrowLeft, Printer, RefreshCw, Search, BellRing, Download } from 'lucide-react'
 import { supabase, callFunction } from '@/lib/supabase'
 import { formatDate, formatDateTime, gbp, londonToday } from '@/lib/format'
 import { PAYMENT_LABELS, STATUS_LABELS, type OrderStatus, type PaymentStatus } from '@/lib/types'
 import { PageHeader, statusColour, useToast } from './shared'
+import { playChime, useOrdersRealtime } from './realtime'
 
 export interface OrderRow {
   id: string
@@ -48,7 +49,20 @@ export function Overview() {
     setLastCount((prev) => { if (prev !== null && newCount > prev) setAlert(true); return newCount })
   }, [today])
 
-  useEffect(() => { void load(); const t = setInterval(load, 20000); return () => clearInterval(t) }, [load])
+  useEffect(() => { void load(); const t = setInterval(load, 60000); return () => clearInterval(t) }, [load])
+  useOrdersRealtime(() => { void load() })
+  useEffect(() => { if (alert) playChime() }, [alert])
+  const [weekend, setWeekend] = useState<{ name: string; service_date: string; sold: number; max_orders: number | null; reason: string | null }[]>([])
+  useEffect(() => {
+    void (async () => {
+      const [{ data: st }, { data: items }] = await Promise.all([
+        supabase.rpc('weekend_menu_status', { _days: 8 }),
+        supabase.from('weekend_menus').select('menu_item_id, menu_items(name)'),
+      ])
+      const names = new Map(((items ?? []) as unknown as { menu_item_id: string; menu_items: { name: string } | null }[]).map((i) => [i.menu_item_id, i.menu_items?.name ?? 'Set menu']))
+      setWeekend(((st ?? []) as { menu_item_id: string; service_date: string; sold: number; max_orders: number | null; reason: string | null }[]).map((r) => ({ ...r, name: names.get(r.menu_item_id) ?? 'Set menu' })))
+    })()
+  }, [orders])
 
   const live = orders.filter((o) => LIVE_PAYMENT.includes(o.payment_status))
   const todays = live.filter((o) => o.created_at.slice(0, 10) === today || o.scheduled_date === today)
@@ -64,7 +78,7 @@ export function Overview() {
 
   return (
     <div>
-      <PageHeader title="Today"><button onClick={load} className="btn-outline"><RefreshCw className="h-4 w-4" /> Refresh</button></PageHeader>
+      <PageHeader title="Dashboard Overview"><button onClick={load} className="btn-outline"><RefreshCw className="h-4 w-4" /> Refresh</button></PageHeader>
       {alert && (
         <button onClick={() => setAlert(false)} className="mb-4 flex w-full items-center gap-3 rounded-xl bg-gold-400 p-4 text-left font-semibold text-emerald-950 animate-pulse">
           <BellRing className="h-5 w-5" /> New order received! (tap to dismiss)
@@ -77,7 +91,23 @@ export function Overview() {
         ))}
       </div>
       <h2 className="mb-3 mt-8 font-display text-2xl font-semibold text-emerald-900">Active orders</h2>
-      <OrderTable rows={active.sort((a, b) => (a.scheduled_date + a.slot_start).localeCompare(b.scheduled_date + b.slot_start))} empty="No active orders right now. This page refreshes every 20 seconds." />
+      <OrderTable rows={active.sort((a, b) => (a.scheduled_date + a.slot_start).localeCompare(b.scheduled_date + b.slot_start))} empty="No active orders right now. This page updates automatically." />
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-2xl font-semibold text-emerald-900">Weekend set menus this week</h2>
+        <Link to="/admin/weekend" className="btn-outline">Manage</Link>
+      </div>
+      {weekend.length ? (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {weekend.map((w) => (
+            <div key={w.name + w.service_date} className="card p-4 text-sm">
+              <p className="font-semibold">{w.name}</p>
+              <p className="text-ink/60">{formatDate(w.service_date)}</p>
+              <p className="mt-1 text-lg font-semibold text-emerald-900">{w.sold} ordered{w.max_orders !== null ? ` of ${w.max_orders}` : ''}</p>
+              {w.reason && <span className="chip mt-1 bg-red-100 text-chilli">{w.reason === 'sold_out' ? 'Sold out' : w.reason === 'closed' ? 'Orders closed' : 'Paused'}</span>}
+            </div>
+          ))}
+        </div>
+      ) : <p className="card mt-3 p-4 text-sm text-ink/60">No published weekend set menus for the coming week.</p>}
     </div>
   )
 }
@@ -115,33 +145,53 @@ export function OrdersList() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [showUnpaid, setShowUnpaid] = useState(false)
+  const [fulfilment, setFulfilment] = useState('')
+  const [payment, setPayment] = useState('')
   const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
     setLoading(true)
     let query = supabase.from('orders').select(COLS).order('created_at', { ascending: false }).limit(200)
-    if (q.trim()) query = query.ilike('order_number', `%${q.trim()}%`)
+    const term = q.trim().replace(/[%,()]/g, '')
+    if (term) query = query.or(`order_number.ilike.%${term}%,customer_name.ilike.%${term}%,customer_email.ilike.%${term}%,customer_phone.ilike.%${term}%`)
     if (status) query = query.eq('status', status)
+    if (fulfilment) query = query.eq('fulfilment', fulfilment)
+    if (payment) query = query.eq('payment_status', payment)
     if (from) query = query.gte('scheduled_date', from)
     if (to) query = query.lte('scheduled_date', to)
-    if (!showUnpaid) query = query.in('payment_status', [...LIVE_PAYMENT, 'refunded'])
+    if (!showUnpaid && !payment) query = query.in('payment_status', [...LIVE_PAYMENT, 'refunded'])
     const { data } = await query
     setRows((data ?? []) as OrderRow[])
     setLoading(false)
-  }, [q, status, from, to, showUnpaid])
+  }, [q, status, from, to, showUnpaid, fulfilment, payment])
+  useOrdersRealtime(() => { void load() })
+
+  function exportCsv() {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const csv = ['Order,Placed,Customer,Email,Phone,Type,Date,Time,Total (GBP),Payment,Status',
+      ...rows.map((o) => [o.order_number, o.created_at, o.customer_name, o.customer_email, o.customer_phone, o.fulfilment, o.scheduled_date, o.slot_start.slice(0, 5), (o.total_pence / 100).toFixed(2), PAYMENT_LABELS[o.payment_status], STATUS_LABELS[o.status]].map(esc).join(','))].join('\n')
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `orders-${londonToday()}.csv`; a.click()
+  }
 
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t) }, [load])
 
   return (
     <div>
-      <PageHeader title="Orders"><button onClick={load} className="btn-outline"><RefreshCw className="h-4 w-4" /> Refresh</button></PageHeader>
-      <div className="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
-        <div className="relative lg:col-span-2"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink/40" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search order number" className="input pl-9" /></div>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className="input"><option value="">All statuses</option>{Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input" aria-label="From date" />
-        <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="input" aria-label="To date" />
-        <label className="flex items-center gap-2 text-sm text-ink/70 lg:col-span-5"><input type="checkbox" checked={showUnpaid} onChange={(e) => setShowUnpaid(e.target.checked)} /> Show unpaid / abandoned card checkouts</label>
+      <PageHeader title="All Orders">
+        <button onClick={load} className="btn-outline no-print"><RefreshCw className="h-4 w-4" /> Refresh</button>
+        <button onClick={exportCsv} disabled={!rows.length} className="btn-outline no-print"><Download className="h-4 w-4" /> Export CSV</button>
+        <button onClick={() => window.print()} className="btn-outline no-print"><Printer className="h-4 w-4" /> Print list</button>
+      </PageHeader>
+      <div className="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4 no-print">
+        <div className="relative sm:col-span-2"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink/40" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Order number, name, email or phone" className="input pl-9" /></div>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} className="input" aria-label="Status"><option value="">All statuses</option>{Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <select value={fulfilment} onChange={(e) => setFulfilment(e.target.value)} className="input" aria-label="Collection or delivery"><option value="">Collection &amp; delivery</option><option value="collection">Collection</option><option value="delivery">Delivery</option></select>
+        <select value={payment} onChange={(e) => setPayment(e.target.value)} className="input" aria-label="Payment"><option value="">All payments</option>{Object.entries(PAYMENT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <label className="text-xs text-ink/60">From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input mt-1" /></label>
+        <label className="text-xs text-ink/60">To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="input mt-1" /></label>
+        <label className="flex items-center gap-2 self-end pb-3 text-sm text-ink/70"><input type="checkbox" checked={showUnpaid} onChange={(e) => setShowUnpaid(e.target.checked)} /> Include unpaid / abandoned</label>
       </div>
+      <p className="mb-2 text-sm text-ink/60">{rows.length} order{rows.length === 1 ? '' : 's'}{rows.length === 200 ? ' (showing the latest 200; narrow the dates to see more)' : ''}</p>
       {loading ? <p className="text-ink/60">Loading…</p> : <OrderTable rows={rows} empty="No orders match these filters." />}
     </div>
   )

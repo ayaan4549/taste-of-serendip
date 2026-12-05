@@ -31,10 +31,84 @@ function assertOrderingOpen(s: any, fulfilment?: Fulfilment) {
   if (fulfilment === "delivery" && !s.delivery_enabled) throw new UserError("Delivery is not available right now. Collection may still be available.", "NO_DELIVERY");
 }
 
+// ---------------- Weekend set menu rules ----------------
+interface CartRules {
+  days: Set<number> | null;   // weekdays allowed by day-limited dishes
+  names: string[];
+  menus: any[];               // weekend_menus rows for dishes in the basket
+  status: any[];              // weekend_menu_status rows (published menus, next 31 days)
+}
+const DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+async function cartRules(db: SupabaseClient, ids: string[]): Promise<CartRules> {
+  const clean = [...new Set(ids)].filter((id) => UUID.test(String(id)));
+  if (!clean.length) return { days: null, names: [], menus: [], status: [] };
+  const [{ data: items }, { data: menus }] = await Promise.all([
+    db.from("menu_items").select("id, name, available_days").in("id", clean),
+    db.from("weekend_menus").select("*").in("menu_item_id", clean),
+  ]);
+  let days: Set<number> | null = null;
+  const names: string[] = [];
+  for (const it of (items ?? []) as { name: string; available_days: number[] | null }[]) {
+    if (!it.available_days || !it.available_days.length) continue;
+    names.push(it.name);
+    const set = new Set<number>(it.available_days);
+    const prev: Set<number> | null = days;
+    days = prev ? new Set<number>([...prev].filter((d: number) => set.has(d))) : set;
+  }
+  const named = (menus ?? []).map((m: any) => ({ ...m, name: (items ?? []).find((i: any) => i.id === m.menu_item_id)?.name ?? "This set menu" }));
+  let status: any[] = [];
+  if (named.length) {
+    const { data, error } = await db.rpc("weekend_menu_status", { _days: 31 });
+    if (error) throw error;
+    status = data ?? [];
+  }
+  return { days, names, menus: named, status };
+}
+
+function assertMenusOrderable(r: CartRules, f?: Fulfilment) {
+  for (const m of r.menus) {
+    if (!m.is_published) throw new UserError(`${m.name} is no longer available. Please remove it from your basket.`, "ITEM_UNAVAILABLE");
+    if (m.ordering_paused) throw new UserError(`${m.name} is fully booked at the moment. Please remove it from your basket.`, "MENU_PAUSED");
+    if (f === "collection" && !m.collection_enabled) throw new UserError(`${m.name} is available for delivery only.`, "MENU_NO_COLLECTION");
+    if (f === "delivery" && !m.delivery_enabled) throw new UserError(`${m.name} is available for collection only.`, "MENU_NO_DELIVERY");
+  }
+}
+
+// Why a date can't be used for the set menus in the basket (null = fine)
+function menuDateProblem(r: CartRules, date: string, qty: Map<string, number>): string | null {
+  for (const m of r.menus) {
+    const row = r.status.find((x: any) => x.menu_item_id === m.menu_item_id && x.service_date === date);
+    if (!row) return `${m.name} isn't available on that date.`;
+    if (row.reason === "sold_out" || row.reason === "paused") return `${m.name} is sold out for that date.`;
+    if (row.reason === "closed") return `Orders for ${m.name} on that date have closed.`;
+    const want = qty.get(m.menu_item_id) ?? 1;
+    if (row.remaining !== null && want > row.remaining)
+      return row.remaining === 0 ? `${m.name} is sold out for that date.` : `Only ${row.remaining} of ${m.name} left for that date.`;
+  }
+  return null;
+}
+
+function menuSlotIds(r: CartRules, f: Fulfilment): Set<string> | null {
+  let ids: Set<string> | null = null;
+  for (const m of r.menus) {
+    const list: string[] | null = f === "collection" ? m.collection_slot_ids : m.delivery_slot_ids;
+    if (!list) continue;
+    const set = new Set<string>(list);
+    const prev: Set<string> | null = ids;
+    ids = prev ? new Set<string>([...prev].filter((x: string) => set.has(x))) : set;
+  }
+  return ids;
+}
+
 // ---------------- Slots ----------------
-async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment, allowedDays: Set<number> | null = null) {
+async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment, r: CartRules | null = null, qty: Map<string, number> = new Map()) {
   const now = londonNow();
-  const lastDate = addDays(now.date, s.max_days_ahead);
+  const allowedDays = r?.days ?? null;
+  const slotIds = r ? menuSlotIds(r, fulfilment) : null;
+  // Set menus can be ordered further ahead than everyday dishes
+  const ahead = r?.menus.length ? Math.max(s.max_days_ahead, 31) : s.max_days_ahead;
+  const lastDate = addDays(now.date, ahead);
   const [{ data: hours }, { data: closures }, { data: slots }, { data: booked }] = await Promise.all([
     db.from("opening_hours").select("*"),
     db.from("holiday_closures").select("closure_date").gte("closure_date", now.date).lte("closure_date", lastDate),
@@ -45,16 +119,18 @@ async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment
   ]);
   const closed = new Set((closures ?? []).map((c: any) => c.closure_date));
   const days: { date: string; slots: { id: string; start: string; end: string; available: boolean }[] }[] = [];
-  for (let i = 0; i <= s.max_days_ahead; i++) {
+  for (let i = 0; i <= ahead; i++) {
     const date = addDays(now.date, i);
     if (closed.has(date)) continue;
     const dow = dayOfWeek(date);
     if (allowedDays && !allowedDays.has(dow)) continue;
+    if (r?.menus.length && menuDateProblem(r, date, qty)) continue;
     const h = (hours ?? []).find((x: any) => x.day_of_week === dow);
     if (!h || h.is_closed) continue;
     const open = timeToMinutes(h.opens_at), close = timeToMinutes(h.closes_at);
     const list = (slots ?? [])
       .filter((t: any) => t.day_of_week === dow)
+      .filter((t: any) => !slotIds || slotIds.has(t.id))
       .filter((t: any) => timeToMinutes(t.slot_start) >= open && timeToMinutes(t.slot_end) <= close)
       .filter((t: any) => i > 0 || timeToMinutes(t.slot_start) >= now.minutes + s.order_lead_minutes)
       .map((t: any) => {
@@ -66,23 +142,6 @@ async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment
   return days;
 }
 
-// Days an order can be scheduled for, given dishes limited to certain days (e.g. weekend feasts).
-async function allowedDaysFor(db: SupabaseClient, ids: string[]): Promise<{ days: Set<number> | null; names: string[] }> {
-  const clean = [...new Set(ids)].filter((id) => UUID.test(String(id)));
-  if (!clean.length) return { days: null, names: [] };
-  const { data } = await db.from("menu_items").select("name, available_days").in("id", clean);
-  let days: Set<number> | null = null;
-  const names: string[] = [];
-  for (const it of (data ?? []) as { name: string; available_days: number[] | null }[]) {
-    if (!it.available_days || !it.available_days.length) continue;
-    names.push(it.name);
-    const set = new Set<number>(it.available_days);
-    const prev: Set<number> | null = days;
-    days = prev ? new Set<number>([...prev].filter((d: number) => set.has(d))) : set;
-  }
-  return { days, names };
-}
-
 // ---------------- Pricing ----------------
 async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: boolean) {
   const lines: CartLineIn[] = Array.isArray(body.items) ? body.items : [];
@@ -92,16 +151,18 @@ async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: 
 
   const itemIds = [...new Set(lines.map((l) => l.menu_item_id))];
   if (!itemIds.every((id) => UUID.test(String(id)))) throw new UserError("Invalid item in basket.");
-  const [{ data: items }, { data: variants }, { data: extras }] = await Promise.all([
+  const [{ data: items }, { data: variants }, { data: extras }, { data: wmenus }] = await Promise.all([
     db.from("menu_items").select("id, name, base_price_pence, is_available, categories(is_active)").in("id", itemIds),
     db.from("item_variants").select("*").in("menu_item_id", itemIds),
     db.from("item_extras").select("*").in("menu_item_id", itemIds),
+    db.from("weekend_menus").select("menu_item_id, is_published, ordering_paused, delivery_fee_pence").in("menu_item_id", itemIds),
   ]);
 
   let itemsSubtotal = 0, extrasTotal = 0;
   const priced = lines.map((l) => {
     const item = (items ?? []).find((i: any) => i.id === l.menu_item_id) as any;
-    if (!item || !item.is_available || item.categories?.is_active === false)
+    const wm = (wmenus ?? []).find((w: any) => w.menu_item_id === l.menu_item_id) as any;
+    if (!item || !item.is_available || item.categories?.is_active === false || (wm && !wm.is_published))
       throw new UserError(`${item?.name ?? "An item"} is no longer available. Please remove it from your basket.`, "ITEM_UNAVAILABLE");
     const qty = Math.floor(Number(l.quantity));
     if (!(qty >= 1 && qty <= 50)) throw new UserError(`Invalid quantity for ${item.name}.`);
@@ -152,6 +213,9 @@ async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: 
     if (subtotal < zone.min_order_pence)
       throw new UserError(`The minimum order for delivery to your area is £${(zone.min_order_pence / 100).toFixed(2)}.`, "BELOW_MINIMUM");
     deliveryFee = zone.free_delivery_over_pence !== null && subtotal >= zone.free_delivery_over_pence ? 0 : zone.delivery_fee_pence;
+    // A weekend set menu can carry its own delivery charge; the highest one applies
+    const overrides = (wmenus ?? []).map((w: any) => w.delivery_fee_pence).filter((x: any) => x !== null && x !== undefined);
+    if (overrides.length) deliveryFee = Math.max(...overrides);
     zoneId = zone.id;
   } else if (subtotal < s.min_collection_order_pence) {
     throw new UserError(`The minimum order for collection is £${(s.min_collection_order_pence / 100).toFixed(2)}.`, "BELOW_MINIMUM");
@@ -253,13 +317,20 @@ async function createOrder(db: SupabaseClient, s: any, body: any, req: Request) 
     };
   }
 
-  // Time slot (re-checked on the server)
-  const limits = await allowedDaysFor(db, quote.lines.map((l) => l.menu_item_id));
-  if (limits.days && limits.days.size === 0)
-    throw new UserError(`${limits.names.join(" and ")} can't be ordered for the same day. Please order them separately.`, "DAY_CONFLICT");
-  if (limits.days && body.scheduled_date && !limits.days.has(dayOfWeek(String(body.scheduled_date))))
-    throw new UserError(`${limits.names.join(", ")} can only be ordered for ${[...limits.days].sort().map((d) => ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][d]).join(" or ")}. Please choose another day.`, "DAY_NOT_ALLOWED");
-  const days = await availableSlots(db, s, fulfilment, limits.days);
+  // Time slot (re-checked on the server, including weekend set menu dates, cut-offs and capacity)
+  const rules = await cartRules(db, quote.lines.map((l) => l.menu_item_id));
+  assertMenusOrderable(rules, fulfilment);
+  if (rules.days && rules.days.size === 0)
+    throw new UserError(`${rules.names.join(" and ")} can't be ordered for the same day. Please order them separately.`, "DAY_CONFLICT");
+  if (rules.days && body.scheduled_date && !rules.days.has(dayOfWeek(String(body.scheduled_date))))
+    throw new UserError(`${rules.names.join(", ")} can only be ordered for ${[...rules.days].sort().map((d) => DAY[d]).join(" or ")}. Please choose another day.`, "DAY_NOT_ALLOWED");
+  const qty = new Map<string, number>();
+  for (const l of quote.lines) qty.set(l.menu_item_id, (qty.get(l.menu_item_id) ?? 0) + l.quantity);
+  if (rules.menus.length && body.scheduled_date) {
+    const problem = menuDateProblem(rules, String(body.scheduled_date), qty);
+    if (problem) throw new UserError(problem, "MENU_DATE_UNAVAILABLE");
+  }
+  const days = await availableSlots(db, s, fulfilment, rules, qty);
   const day = days.find((d) => d.date === body.scheduled_date);
   const slot = day?.slots.find((t) => t.id === body.time_slot_id);
   if (!slot) throw new UserError("Please choose an available time.", "BAD_SLOT");
@@ -308,6 +379,16 @@ async function createOrder(db: SupabaseClient, s: any, body: any, req: Request) 
       if (extras.length) {
         const { error: e2 } = await db.from("order_item_extras").insert(extras.map((e) => ({ ...e, order_item_id: oi.id })));
         if (e2) throw e2;
+      }
+    }
+    // Re-check set menu capacity now this order is counted, so two customers checking out
+    // at the same moment can't take the last places twice.
+    if (rules.menus.length) {
+      const { data: after } = await db.rpc("weekend_menu_status", { _days: 31 });
+      for (const m of rules.menus) {
+        const row = (after ?? []).find((x: any) => x.menu_item_id === m.menu_item_id && x.service_date === day!.date);
+        if (row && row.max_orders !== null && Number(row.sold) > row.max_orders)
+          throw new UserError(`Sorry, ${m.name} has just sold out for that date. Please choose another date.`, "MENU_DATE_UNAVAILABLE");
       }
     }
     if (quote.discount) {
@@ -375,8 +456,12 @@ Deno.serve(async (req) => {
       case "slots": {
         const f: Fulfilment = body.fulfilment === "delivery" ? "delivery" : "collection";
         assertOrderingOpen(s, f);
-        const limits = await allowedDaysFor(db, Array.isArray(body.item_ids) ? body.item_ids : []);
-        return json({ days: await availableSlots(db, s, f, limits.days), limited_days: limits.days ? [...limits.days].sort() : null, limited_items: limits.names });
+        const rules = await cartRules(db, Array.isArray(body.item_ids) ? body.item_ids : []);
+        assertMenusOrderable(rules, f);
+        const qty = new Map<string, number>();
+        if (body.quantities && typeof body.quantities === "object")
+          for (const [k, v] of Object.entries(body.quantities)) qty.set(k, Math.max(1, Math.floor(Number(v)) || 1));
+        return json({ days: await availableSlots(db, s, f, rules, qty), limited_days: rules.days ? [...rules.days].sort() : null, limited_items: rules.names });
       }
       case "check_postcode": {
         const pc = normalisePostcode(body.postcode);

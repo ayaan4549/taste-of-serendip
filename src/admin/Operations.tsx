@@ -29,7 +29,10 @@ function useSettingsRow(toast: Toast) {
 interface Zone { id: string; name: string; delivery_fee_pence: number; min_order_pence: number; free_delivery_over_pence: number | null; is_active: boolean; delivery_postcodes: { id: string; outward_code: string }[] }
 interface Slot { id: string; fulfilment: 'collection' | 'delivery'; day_of_week: number; slot_start: string; slot_end: string; max_orders: number; is_active: boolean }
 
-export function DeliveryAdmin() {
+export const DeliveryAdmin = () => <FulfilmentAdmin mode="delivery" />
+export const CollectionAdmin = () => <FulfilmentAdmin mode="collection" />
+
+function FulfilmentAdmin({ mode }: { mode: 'collection' | 'delivery' }) {
   const toast = useToast()
   const { s, save } = useSettingsRow(toast)
   const [zones, setZones] = useState<Zone[]>([])
@@ -39,11 +42,11 @@ export function DeliveryAdmin() {
 
   const load = useCallback(async () => {
     const [z, t] = await Promise.all([
-      supabase.from('delivery_zones').select('*, delivery_postcodes(id, outward_code)').order('sort_order'),
-      supabase.from('time_slots').select('*').order('day_of_week').order('slot_start'),
+      mode === 'delivery' ? supabase.from('delivery_zones').select('*, delivery_postcodes(id, outward_code)').order('sort_order') : Promise.resolve({ data: [] }),
+      supabase.from('time_slots').select('*').eq('fulfilment', mode).order('day_of_week').order('slot_start'),
     ])
     setZones((z.data ?? []) as Zone[]); setSlots((t.data ?? []) as Slot[])
-  }, [])
+  }, [mode])
   useEffect(() => { void load() }, [load])
 
   async function deleteSlots(ids: string[]) {
@@ -52,57 +55,91 @@ export function DeliveryAdmin() {
     if (error) return toast.fail(error)
     toast.ok('Deleted'); void load()
   }
+  async function setDayMax(ids: string[], max: number) {
+    if (!ids.length || !(max >= 1)) return
+    const { error } = await supabase.from('time_slots').update({ max_orders: max }).in('id', ids)
+    if (error) return toast.fail(error)
+    toast.ok(`Maximum set to ${max} orders per slot`); void load()
+  }
+  async function toggleSlot(t: Slot) {
+    const { error } = await supabase.from('time_slots').update({ is_active: !t.is_active }).eq('id', t.id)
+    if (error) return toast.fail(error)
+    void load()
+  }
 
+  const title = mode === 'delivery' ? 'Delivery Management' : 'Collection Management'
   return (
     <div>
-      <PageHeader title="Delivery & Slots" />
+      <PageHeader title={title} />
       {s && (
-        <div className="card mb-8 grid gap-x-8 p-5 md:grid-cols-2">
-          <Toggle checked={s.collection_enabled} onChange={(v) => save({ collection_enabled: v })} label="Collection available" />
-          <Toggle checked={s.delivery_enabled} onChange={(v) => save({ delivery_enabled: v })} label="Delivery available" />
-          <div className="grid gap-3 py-2 sm:grid-cols-3 md:col-span-2">
-            <Field label="Minimum collection order (£)"><input className="input" defaultValue={toPounds(s.min_collection_order_pence)} onBlur={(e) => save({ min_collection_order_pence: toPence(e.target.value) ?? 0 })} /></Field>
-            <Field label="Preparation time (minutes)" hint="Earliest slot today is at least this far away."><input type="number" className="input" defaultValue={s.order_lead_minutes} onBlur={(e) => save({ order_lead_minutes: Math.max(0, Number(e.target.value)) })} /></Field>
-            <Field label="Days ahead customers can order"><input type="number" min={0} max={14} className="input" defaultValue={s.max_days_ahead} onBlur={(e) => save({ max_days_ahead: Math.min(14, Math.max(0, Number(e.target.value))) })} /></Field>
+        <div className="card mb-8 p-5">
+          {mode === 'delivery' ? (
+            <>
+              <Toggle checked={s.delivery_enabled} onChange={(v) => save({ delivery_enabled: v }, v ? 'Delivery is ON' : 'Delivery switched off')} label="Delivery available" hint="Switch off to offer collection only (e.g. no driver today)." />
+              <p className="mt-2 text-xs text-ink/55">Delivery charges, minimum orders and free-delivery thresholds are set per area below. Weekend set menus can have their own delivery charge.</p>
+            </>
+          ) : (
+            <>
+              <Toggle checked={s.collection_enabled} onChange={(v) => save({ collection_enabled: v }, v ? 'Collection is ON' : 'Collection switched off')} label="Collection available" />
+              <Toggle checked={s.pay_on_collection_enabled} onChange={(v) => save({ pay_on_collection_enabled: v }, v ? 'Pay on collection allowed' : 'Pay on collection switched off')} label="Allow pay on collection" hint="Customers can choose to pay in person when they collect." />
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                <Field label="Minimum collection order (£)"><input className="input" defaultValue={toPounds(s.min_collection_order_pence)} onBlur={(e) => save({ min_collection_order_pence: toPence(e.target.value) ?? 0 })} /></Field>
+                <Field label="Collection address" hint="Edit under Restaurant Settings."><p className="input bg-cream-100 text-ink/70">{s.address || 'Not set yet'}</p></Field>
+              </div>
+            </>
+          )}
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="Preparation time (minutes)" hint="Applies to collection and delivery. The earliest slot today is at least this far away."><input type="number" className="input" defaultValue={s.order_lead_minutes} onBlur={(e) => save({ order_lead_minutes: Math.max(0, Number(e.target.value)) })} /></Field>
+            <Field label="Days ahead customers can order" hint="Applies to collection and delivery. Weekend set menus can be ordered up to 31 days ahead."><input type="number" min={0} max={14} className="input" defaultValue={s.max_days_ahead} onBlur={(e) => save({ max_days_ahead: Math.min(14, Math.max(0, Number(e.target.value))) })} /></Field>
           </div>
         </div>
       )}
 
-      <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-2xl font-semibold text-emerald-900">Delivery areas</h2><button onClick={() => setEditZone('new')} className="btn-primary"><Plus className="h-4 w-4" /> Add area</button></div>
-      <p className="mb-3 text-sm text-ink/60">Customers can only choose delivery if the first part of their postcode (e.g. <strong>G3</strong> from G3 8AB) is listed in an active area. Everyone else is offered collection.</p>
-      <div className="mb-10 grid gap-3 md:grid-cols-2">
-        {zones.map((z) => (
-          <div key={z.id} className="card p-4">
-            <div className="flex items-start justify-between">
-              <div><p className="font-semibold">{z.name} {!z.is_active && <span className="chip bg-ink/10">Off</span>}</p><p className="text-sm text-ink/60">Fee {gbp(z.delivery_fee_pence)} · Min {gbp(z.min_order_pence)}{z.free_delivery_over_pence !== null && ` · Free over ${gbp(z.free_delivery_over_pence)}`}</p></div>
-              <button onClick={() => setEditZone(z)} className="btn-outline py-1.5"><Pencil className="h-4 w-4" /></button>
-            </div>
-            <p className="mt-2 text-sm"><span className="text-ink/60">Postcodes:</span> {z.delivery_postcodes.map((p) => p.outward_code).sort().join(', ') || 'none yet'}</p>
-          </div>
-        ))}
-        {!zones.length && <p className="card p-4 text-sm text-ink/60">No delivery areas yet. Delivery won't be offered until you add one.</p>}
-      </div>
-
-      <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-2xl font-semibold text-emerald-900">Time slots</h2><button onClick={() => setGen(true)} className="btn-primary"><Plus className="h-4 w-4" /> Create slots</button></div>
-      <p className="mb-3 text-sm text-ink/60">Slots only appear on days you are open (Opening Hours) and within your opening times.</p>
-      {(['collection', 'delivery'] as const).map((f) => (
-        <div key={f} className="mb-6">
-          <h3 className="mb-2 font-semibold capitalize text-emerald-900">{f}</h3>
-          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-            {[1, 2, 3, 4, 5, 6, 0].map((d) => {
-              const list = slots.filter((x) => x.fulfilment === f && x.day_of_week === d)
-              return (
-                <div key={d} className="card p-3 text-sm">
-                  <div className="mb-1 flex items-center justify-between"><span className="font-medium">{DAY_NAMES[d]}</span>{list.length > 0 && <button onClick={() => deleteSlots(list.map((x) => x.id))} className="text-xs text-chilli">Clear</button>}</div>
-                  <p className="text-ink/65">{list.length ? `${list.length} slots · ${list[0].slot_start.slice(0, 5)}–${list[list.length - 1].slot_end.slice(0, 5)} · max ${list[0].max_orders}/slot` : 'No slots'}</p>
+      {mode === 'delivery' && (
+        <>
+          <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-2xl font-semibold text-emerald-900">Delivery areas &amp; charges</h2><button onClick={() => setEditZone('new')} className="btn-primary"><Plus className="h-4 w-4" /> Add area</button></div>
+          <p className="mb-3 text-sm text-ink/60">Customers can only choose delivery if the first part of their postcode (e.g. <strong>G3</strong> from G3 8AB) is listed in an active area. Everyone else is offered collection.</p>
+          <div className="mb-10 grid gap-3 md:grid-cols-2">
+            {zones.map((z) => (
+              <div key={z.id} className="card p-4">
+                <div className="flex items-start justify-between">
+                  <div><p className="font-semibold">{z.name} {!z.is_active && <span className="chip bg-ink/10">Off</span>}</p><p className="text-sm text-ink/60">Fee {gbp(z.delivery_fee_pence)} · Min {gbp(z.min_order_pence)}{z.free_delivery_over_pence !== null && ` · Free over ${gbp(z.free_delivery_over_pence)}`}</p></div>
+                  <button onClick={() => setEditZone(z)} className="btn-outline py-1.5" aria-label={`Edit ${z.name}`}><Pencil className="h-4 w-4" /></button>
                 </div>
-              )
-            })}
+                <p className="mt-2 text-sm"><span className="text-ink/60">Postcodes:</span> {z.delivery_postcodes.map((p) => p.outward_code).sort().join(', ') || 'none yet'}</p>
+              </div>
+            ))}
+            {!zones.length && <p className="card p-4 text-sm text-ink/60">No delivery areas yet. Delivery won't be offered until you add one.</p>}
           </div>
-        </div>
-      ))}
+        </>
+      )}
+
+      <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-2xl font-semibold text-emerald-900">{mode === 'delivery' ? 'Delivery' : 'Collection'} time slots</h2><button onClick={() => setGen(true)} className="btn-primary"><Plus className="h-4 w-4" /> Create slots</button></div>
+      <p className="mb-3 text-sm text-ink/60">Slots only appear on days you are open (Opening Hours) and within your opening times. Tap a time to switch it off or on. When a slot reaches its maximum orders, it stops being offered.</p>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+          const list = slots.filter((x) => x.day_of_week === d)
+          return (
+            <div key={d} className="card p-3 text-sm">
+              <div className="mb-2 flex items-center justify-between"><span className="font-medium">{DAY_NAMES[d]}</span>{list.length > 0 && <button onClick={() => deleteSlots(list.map((x) => x.id))} className="text-xs text-chilli">Clear day</button>}</div>
+              {list.length ? (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {list.map((t) => (
+                      <button key={t.id} onClick={() => toggleSlot(t)} title={t.is_active ? 'On: click to switch off' : 'Off: click to switch on'} className={`chip border px-2 py-1 ${t.is_active ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-ink/15 bg-ink/5 text-ink/40 line-through'}`}>{t.slot_start.slice(0, 5)}</button>
+                    ))}
+                  </div>
+                  <label className="mt-2 flex items-center gap-2 text-xs text-ink/65">Max orders per slot
+                    <input type="number" min={1} defaultValue={list[0].max_orders} key={list.map((x) => x.max_orders).join()} onBlur={(e) => { const n = Math.floor(Number(e.target.value)); if (n !== list[0].max_orders || list.some((x) => x.max_orders !== n)) void setDayMax(list.map((x) => x.id), n) }} className="input w-20 !py-1" />
+                  </label>
+                </>
+              ) : <p className="text-ink/50">No slots</p>}
+            </div>
+          )
+        })}
+      </div>
       {editZone && <ZoneEditor zone={editZone === 'new' ? null : editZone} onClose={() => setEditZone(null)} onSaved={() => { setEditZone(null); void load(); toast.ok('Saved') }} toast={toast} />}
-      {gen && <SlotGenerator onClose={() => setGen(false)} onSaved={(n) => { setGen(false); void load(); toast.ok(`${n} slots saved`) }} toast={toast} />}
+      {gen && <SlotGenerator fixed={mode} onClose={() => setGen(false)} onSaved={(n) => { setGen(false); void load(); toast.ok(`${n} slots saved`) }} toast={toast} />}
       {toast.node}
     </div>
   )
@@ -148,8 +185,8 @@ function ZoneEditor({ zone, onClose, onSaved, toast }: { zone: Zone | null; onCl
   )
 }
 
-function SlotGenerator({ onClose, onSaved, toast }: { onClose: () => void; onSaved: (n: number) => void; toast: Toast }) {
-  const [f, setF] = useState({ fulfilment: 'collection' as 'collection' | 'delivery', days: [1, 2, 3, 4, 5, 6, 0] as number[], start: '17:00', end: '21:00', interval: 30, max: 5, replace: true })
+function SlotGenerator({ fixed, onClose, onSaved, toast }: { fixed: 'collection' | 'delivery'; onClose: () => void; onSaved: (n: number) => void; toast: Toast }) {
+  const [f, setF] = useState({ fulfilment: fixed, days: [1, 2, 3, 4, 5, 6, 0] as number[], start: '17:00', end: '21:00', interval: 30, max: 5, replace: true })
   async function save() {
     const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
     const fmt = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
@@ -166,7 +203,7 @@ function SlotGenerator({ onClose, onSaved, toast }: { onClose: () => void; onSav
   return (
     <Modal title="Create time slots" onClose={onClose}>
       <div className="space-y-4">
-        <Field label="For"><select className="input" value={f.fulfilment} onChange={(e) => setF({ ...f, fulfilment: e.target.value as 'collection' | 'delivery' })}><option value="collection">Collection</option><option value="delivery">Delivery</option></select></Field>
+        <p className="text-sm text-ink/65">Creates <strong>{f.fulfilment}</strong> slots.</p>
         <div><p className="label">Days</p><div className="flex flex-wrap gap-2">{[1, 2, 3, 4, 5, 6, 0].map((d) => (
           <label key={d} className={`chip cursor-pointer border px-3 py-1.5 ${f.days.includes(d) ? 'border-emerald-700 bg-emerald-100' : 'border-emerald-900/15'}`}><input type="checkbox" className="sr-only" checked={f.days.includes(d)} onChange={(e) => setF({ ...f, days: e.target.checked ? [...f.days, d] : f.days.filter((x) => x !== d) })} />{DAY_NAMES[d].slice(0, 3)}</label>
         ))}</div></div>
@@ -219,6 +256,7 @@ export function HoursAdmin() {
   return (
     <div>
       <PageHeader title="Opening Hours" />
+      <p className="mb-4 text-sm text-ink/60">Customers can only choose times on days you're open. Use a temporary closure for holidays or unexpected days off.</p>
       {s && (
         <div className="card mb-6 p-5">
           <h2 className="mb-1 font-display text-xl font-semibold text-emerald-900">Online ordering</h2>
@@ -250,7 +288,7 @@ export function HoursAdmin() {
         <button onClick={saveHours} className="btn-primary mt-4">Save hours</button>
       </div>
       <div className="card p-5">
-        <h2 className="mb-3 font-display text-xl font-semibold text-emerald-900">Holiday closures</h2>
+        <h2 className="mb-3 font-display text-xl font-semibold text-emerald-900">Temporary closures &amp; holidays</h2>
         <div className="flex flex-wrap gap-2">
           <input type="date" className="input w-44" value={newDate} onChange={(e) => setNewDate(e.target.value)} />
           <input className="input flex-1" placeholder="Reason (optional)" value={newReason} onChange={(e) => setNewReason(e.target.value)} />
@@ -279,7 +317,7 @@ export function PromotionsAdmin() {
   useEffect(() => { void load() }, [load])
   return (
     <div>
-      <PageHeader title="Promotions"><button onClick={() => setEdit('new')} className="btn-primary"><Plus className="h-4 w-4" /> New code</button></PageHeader>
+      <PageHeader title="Special Offers"><button onClick={() => setEdit('new')} className="btn-primary"><Plus className="h-4 w-4" /> New code</button></PageHeader>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="border-b border-emerald-900/10 text-left text-xs uppercase text-ink/50"><tr><th className="p-3">Code</th><th className="p-3">Discount</th><th className="p-3">Min order</th><th className="p-3">Expires</th><th className="p-3">Used</th><th className="p-3">Status</th><th /></tr></thead>

@@ -168,8 +168,19 @@ function OrderingBanner() {
   let msg: string | null = null
   if (!s.online_ordering_enabled) msg = 'Online ordering is not open yet. Browse the menu and check back soon.'
   else if (s.kitchen_closed) msg = s.kitchen_closed_message || 'The kitchen is closed right now.'
-  if (!msg) return null
-  return <div className="bg-gold-400 px-4 py-2 text-center text-sm font-medium text-emerald-950 no-print">{msg}</div>
+  const announce = s.announcement_enabled && s.announcement_text?.trim() ? s.announcement_text.trim() : null
+  if (!msg && !announce) return null
+  const link = s.announcement_link?.trim()
+  return (
+    <>
+      {msg && <div className="bg-gold-400 px-4 py-2 text-center text-sm font-medium text-emerald-950 no-print">{msg}</div>}
+      {announce && (
+        <div className="bg-emerald-800 px-4 py-2 text-center text-sm font-medium text-cream-50 no-print">
+          {link ? (link.startsWith('/') ? <Link to={link} className="underline decoration-gold-400 underline-offset-2">{announce}</Link> : <a href={link} className="underline decoration-gold-400 underline-offset-2" rel="noopener noreferrer">{announce}</a>) : announce}
+        </div>
+      )}
+    </>
+  )
 }
 
 export function Layout() {

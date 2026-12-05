@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ChevronDown, Mail, MapPin, MessageCircle, Phone } from 'lucide-react'
 import { PageHero } from './ContentPage'
 import ContentPage from './ContentPage'
-import { useMenu, usePage, useSettings } from '@/lib/data'
+import { useFaqs, useMenu, usePage, useSettings } from '@/lib/data'
 import { Markdown } from '@/components/Markdown'
 import { OpeningHoursList } from '@/components/OpeningHours'
 import { SocialLinks } from '@/components/Layout'
@@ -37,33 +37,25 @@ export function ContactPage() {
   )
 }
 
-const FAQS: { q: string; a: React.ReactNode }[] = [
-  { q: 'How do I order?', a: <>Choose your dishes on our <Link to="/order" className="underline">Order Online</Link> page, select collection or delivery, pick a time and pay securely by card.</> },
-  { q: 'Do I need an account?', a: 'No. You can order as a guest. We just need your name, phone number and email to send your confirmation.' },
-  { q: 'Where do you deliver?', a: <>We deliver to selected Glasgow postcodes. Enter your postcode at checkout to check. See <Link to="/delivery" className="underline">Delivery & Collection</Link>.</> },
-  { q: 'How do I know about allergens?', a: <>Allergen information is shown on every dish, at checkout and on your order confirmation. Read our <Link to="/allergens" className="underline">allergen information</Link> and contact us before ordering if you have an allergy.</> },
-  { q: 'Is my payment secure?', a: 'Yes. Card payments are processed on Stripe’s secure checkout. We never see or store your card details.' },
-  { q: 'How do I track my order?', a: <>Use the link in your confirmation email, or go to <Link to="/track" className="underline">Track an Order</Link> and enter your order number and email.</> },
-  { q: 'Can I cancel or change my order?', a: <>Please call us as soon as possible. See our <Link to="/refunds" className="underline">refund and cancellation policy</Link>.</> },
-  { q: 'Can I order by WhatsApp?', a: 'WhatsApp is for questions about the menu and allergens. To place an order, please use the website checkout.' },
-]
-
 export function FaqPage() {
   useSeo('Frequently Asked Questions', 'Answers about ordering, delivery, allergens and payment at Taste of Serendip, Glasgow.')
   const [open, setOpen] = useState<number | null>(0)
+  const { data: faqs, loading } = useFaqs()
   return (
     <>
       <PageHero eyebrow="Help" title="Frequently Asked Questions" />
       <div className="container-x max-w-3xl py-12">
         <div className="space-y-3">
-          {FAQS.map((f, i) => (
-            <div key={f.q} className="card overflow-hidden">
+          {loading && !faqs && <p className="text-ink/60">Loading…</p>}
+          {(faqs ?? []).map((f, i) => (
+            <div key={f.id} className="card overflow-hidden">
               <button onClick={() => setOpen(open === i ? null : i)} className="flex w-full items-center justify-between gap-4 p-5 text-left font-semibold text-emerald-900" aria-expanded={open === i}>
-                {f.q}<ChevronDown className={`h-5 w-5 shrink-0 transition ${open === i ? 'rotate-180' : ''}`} />
+                {f.question}<ChevronDown className={`h-5 w-5 shrink-0 transition ${open === i ? 'rotate-180' : ''}`} />
               </button>
-              {open === i && <div className="px-5 pb-5 text-ink/75">{f.a}</div>}
+              {open === i && <div className="px-5 pb-5 text-ink/75"><Markdown source={f.answer} /></div>}
             </div>
           ))}
+          <p className="pt-4 text-sm text-ink/60">Still have a question? <Link to="/contact" className="underline">Contact us</Link>.</p>
         </div>
       </div>
     </>

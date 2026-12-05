@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Plus, Pencil, Trash2, Upload, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { invalidate } from '@/lib/data'
@@ -6,7 +7,7 @@ import { priceLabel, toPence, toPounds } from '@/lib/format'
 import { DAY_NAMES, DIETARY_OPTIONS, daysLabel, type Allergen, type Category, type MenuItem } from '@/lib/types'
 import { Field, Modal, PageHeader, Toggle, useToast } from './shared'
 
-const slugify = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+export const slugify = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
 
 export default function MenuAdmin() {
   const [categories, setCategories] = useState<Category[]>([])
@@ -14,14 +15,18 @@ export default function MenuAdmin() {
   const [allergens, setAllergens] = useState<Allergen[]>([])
   const [editing, setEditing] = useState<MenuItem | 'new' | null>(null)
   const [catEditing, setCatEditing] = useState<Category | 'new' | null>(null)
+  const [setMenuIds, setSetMenuIds] = useState<string[]>([])
+  const [search, setSearch] = useState('')
   const toast = useToast()
 
   const load = useCallback(async () => {
-    const [c, i, a] = await Promise.all([
+    const [c, i, a, w] = await Promise.all([
       supabase.from('categories').select('*').order('sort_order'),
       supabase.from('menu_items').select('*, item_variants(*), item_extras(*), item_allergens(*, allergens(name))').order('sort_order'),
       supabase.from('allergens').select('*').order('sort_order'),
+      supabase.from('weekend_menus').select('menu_item_id'),
     ])
+    setSetMenuIds((w.data ?? []).map((r) => r.menu_item_id as string))
     setCategories((c.data ?? []) as Category[])
     setItems((i.data ?? []) as MenuItem[])
     setAllergens((a.data ?? []) as Allergen[])
@@ -41,7 +46,7 @@ export default function MenuAdmin() {
 
   return (
     <div>
-      <PageHeader title="Menu">
+      <PageHeader title="Menu Management">
         <button onClick={() => setCatEditing('new')} className="btn-outline"><Plus className="h-4 w-4" /> Category</button>
         <button onClick={() => setEditing('new')} className="btn-primary"><Plus className="h-4 w-4" /> Add dish</button>
       </PageHeader>
@@ -54,6 +59,7 @@ export default function MenuAdmin() {
           </div>
         </div>
       )}
+      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search dishes" className="input mb-6 max-w-sm" aria-label="Search dishes" />
       {categories.map((c) => (
         <section key={c.id} className="mb-8">
           <div className="mb-2 flex items-center gap-2">
@@ -62,7 +68,7 @@ export default function MenuAdmin() {
             <button onClick={() => setCatEditing(c)} className="rounded p-1 text-ink/50 hover:text-emerald-800" aria-label={`Edit ${c.name}`}><Pencil className="h-4 w-4" /></button>
           </div>
           <div className="card divide-y divide-emerald-900/5">
-            {items.filter((i) => i.category_id === c.id).map((i) => (
+            {items.filter((i) => i.category_id === c.id && i.name.toLowerCase().includes(search.trim().toLowerCase())).map((i) => (
               <div key={i.id} className="flex flex-wrap items-center gap-3 p-3">
                 {i.image_url ? <img src={i.image_url} alt="" className="h-12 w-12 rounded-lg object-cover" /> : <div className="pattern-bg h-12 w-12 rounded-lg" />}
                 <div className="min-w-0 flex-1">
@@ -72,6 +78,7 @@ export default function MenuAdmin() {
                     {' · '}{i.allergens_verified ? 'Allergens verified' : <span className="text-amber-700">Allergens not verified</span>}
                     {daysLabel(i.available_days) && <span className="text-gold-700">{' · '}{daysLabel(i.available_days)}</span>}
                   </p>
+                  {setMenuIds.includes(i.id) && <Link to="/admin/weekend" className="text-xs font-medium text-emerald-800 underline">Weekend set menu: dates, cut-off and capacity are managed here</Link>}
                 </div>
                 <Toggle checked={i.is_available} onChange={() => toggleAvailable(i)} label="" />
                 <button onClick={() => setEditing(i)} className="btn-outline py-2"><Pencil className="h-4 w-4" /> Edit</button>
@@ -81,16 +88,16 @@ export default function MenuAdmin() {
           </div>
         </section>
       ))}
-      {editing && <DishEditor item={editing === 'new' ? null : editing} categories={categories} allergens={allergens} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); toast.ok('Dish saved') }} toast={toast} />}
+      {editing && <DishEditor setMenu={editing !== 'new' && setMenuIds.includes(editing.id)} item={editing === 'new' ? null : editing} categories={categories} allergens={allergens} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); toast.ok('Dish saved') }} toast={toast} />}
       {catEditing && <CategoryEditor cat={catEditing === 'new' ? null : catEditing} onClose={() => setCatEditing(null)} onSaved={() => { setCatEditing(null); void load(); toast.ok('Category saved') }} toast={toast} count={categories.length} />}
       {toast.node}
     </div>
   )
 }
 
-type Toast = ReturnType<typeof useToast>
+export type Toast = ReturnType<typeof useToast>
 
-function CategoryEditor({ cat, onClose, onSaved, toast, count }: { cat: Category | null; onClose: () => void; onSaved: () => void; toast: Toast; count: number }) {
+export function CategoryEditor({ cat, onClose, onSaved, toast, count }: { cat: Category | null; onClose: () => void; onSaved: () => void; toast: Toast; count: number }) {
   const [f, setF] = useState({ name: cat?.name ?? '', description: cat?.description ?? '', sort_order: cat?.sort_order ?? count + 1, is_active: cat?.is_active ?? true })
   async function save() {
     const payload = { ...f, description: f.description || null, slug: cat?.slug ?? slugify(f.name) }
@@ -123,9 +130,9 @@ function CategoryEditor({ cat, onClose, onSaved, toast, count }: { cat: Category
 interface VariantDraft { id?: string; name: string; price: string; is_default: boolean; is_available: boolean }
 interface ExtraDraft { id?: string; name: string; price: string; kind: 'extra' | 'accompaniment'; max_quantity: number; is_available: boolean }
 
-function DishEditor({ item, categories, allergens, onClose, onSaved, toast }: { item: MenuItem | null; categories: Category[]; allergens: Allergen[]; onClose: () => void; onSaved: () => void; toast: Toast }) {
+export function DishEditor({ item, categories, allergens, onClose, onSaved, toast, setMenu = false, defaultCategoryId, onCreated }: { item: MenuItem | null; categories: Category[]; allergens: Allergen[]; onClose: () => void; onSaved: () => void; toast: Toast; setMenu?: boolean; defaultCategoryId?: string; onCreated?: (id: string) => Promise<void> }) {
   const [f, setF] = useState({
-    name: item?.name ?? '', category_id: item?.category_id ?? categories[0]?.id ?? '', description: item?.description ?? '', ingredients: item?.ingredients ?? '',
+    name: item?.name ?? '', category_id: item?.category_id ?? defaultCategoryId ?? categories[0]?.id ?? '', description: item?.description ?? '', ingredients: item?.ingredients ?? '',
     price: toPounds(item?.base_price_pence), image_url: item?.image_url ?? '', is_available: item?.is_available ?? true, is_featured: item?.is_featured ?? false,
     spice_level: item?.spice_level ?? 0, dietary_labels: item?.dietary_labels ?? [], dietary_verified: item?.dietary_verified ?? false,
     allergens_verified: item?.allergens_verified ?? false, allergen_notes: item?.allergen_notes ?? '', sort_order: item?.sort_order ?? 99,
@@ -158,7 +165,8 @@ function DishEditor({ item, categories, allergens, onClose, onSaved, toast }: { 
         spice_level: f.spice_level || null, dietary_labels: f.dietary_labels, dietary_verified: f.dietary_verified,
         allergens_verified: f.allergens_verified, allergen_notes: f.allergen_notes.trim() || null, sort_order: f.sort_order,
         includes: f.includes.split('\n').map((x) => x.trim()).filter(Boolean),
-        available_days: f.available_days.length && f.available_days.length < 7 ? f.available_days : null,
+        // Set menu days come from the Weekend Set Menu settings, so they are not overwritten here
+        ...(setMenu ? {} : { available_days: f.available_days.length && f.available_days.length < 7 ? f.available_days : null }),
       }
       let id = item?.id
       if (item) {
@@ -168,6 +176,7 @@ function DishEditor({ item, categories, allergens, onClose, onSaved, toast }: { 
         const { data, error } = await supabase.from('menu_items').insert({ ...payload, slug: `${slugify(f.name)}-${Date.now().toString(36)}` }).select('id').single()
         if (error) throw error
         id = data.id
+        if (onCreated) await onCreated(data.id)
       }
       // Allergens: replace set
       await supabase.from('item_allergens').delete().eq('menu_item_id', id!)
@@ -215,8 +224,8 @@ function DishEditor({ item, categories, allergens, onClose, onSaved, toast }: { 
           <Field label="Display order"><input type="number" className="input" value={f.sort_order} onChange={(e) => setF({ ...f, sort_order: Number(e.target.value) })} /></Field>
         </div>
         <Field label="Description" hint="Shown on the menu and used by search engines."><textarea className="input" rows={3} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
-        <Field label="What's included (set menus)" hint="One item per line, e.g. Fragrant Sri Lankan rice. Leave empty for single dishes."><textarea className="input" rows={4} value={f.includes} onChange={(e) => setF({ ...f, includes: e.target.value })} /></Field>
-        <div>
+        <Field label={setMenu ? 'Dishes included' : "What's included (set menus)"} hint="One item per line, e.g. Fragrant Sri Lankan rice. Leave empty for single dishes."><textarea className="input" rows={4} value={f.includes} onChange={(e) => setF({ ...f, includes: e.target.value })} /></Field>
+        {setMenu ? <p className="rounded-lg bg-gold-300/25 p-3 text-sm">This is a weekend set menu. Its days, dates, cut-off and capacity are set under <strong>Weekend Set Menus</strong>.</p> : <div>
           <p className="label">Days customers can order this for</p>
           <div className="flex flex-wrap gap-2">
             {[1, 2, 3, 4, 5, 6, 0].map((d) => (
@@ -226,7 +235,7 @@ function DishEditor({ item, categories, allergens, onClose, onSaved, toast }: { 
             ))}
           </div>
           <p className="mt-1 text-xs text-ink/55">{f.available_days.length && f.available_days.length < 7 ? daysLabel(f.available_days) : 'Every day you are open (no days ticked).'}</p>
-        </div>
+        </div>}
         <Field label="Ingredients (optional)"><textarea className="input" rows={2} value={f.ingredients} onChange={(e) => setF({ ...f, ingredients: e.target.value })} /></Field>
 
         <div>

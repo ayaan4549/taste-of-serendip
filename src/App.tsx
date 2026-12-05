@@ -16,6 +16,14 @@ const OrdersList = lazy(() => import('@/admin/Orders').then((m) => ({ default: m
 const OrderDetail = lazy(() => import('@/admin/Orders').then((m) => ({ default: m.OrderDetail })))
 const MenuAdmin = lazy(() => import('@/admin/MenuAdmin'))
 const DeliveryAdmin = lazy(() => import('@/admin/Operations').then((m) => ({ default: m.DeliveryAdmin })))
+const CollectionAdmin = lazy(() => import('@/admin/Operations').then((m) => ({ default: m.CollectionAdmin })))
+const LiveOrders = lazy(() => import('@/admin/LiveOrders'))
+const Categories = lazy(() => import('@/admin/Categories'))
+const WeekendMenus = lazy(() => import('@/admin/WeekendMenus'))
+const Customers = lazy(() => import('@/admin/Customers'))
+const Payments = lazy(() => import('@/admin/Payments'))
+const AllergensAdmin = lazy(() => import('@/admin/AllergensAdmin'))
+const Accounts = lazy(() => import('@/admin/Accounts'))
 const HoursAdmin = lazy(() => import('@/admin/Operations').then((m) => ({ default: m.HoursAdmin })))
 const PromotionsAdmin = lazy(() => import('@/admin/Operations').then((m) => ({ default: m.PromotionsAdmin })))
 const ReportsAdmin = lazy(() => import('@/admin/ReportsSettings').then((m) => ({ default: m.ReportsAdmin })))
@@ -50,11 +58,20 @@ export default function App() {
           </Route>
           <Route path="admin" element={<AdminLayout />}>
             <Route index element={<Overview />} />
+            <Route path="live" element={<LiveOrders />} />
             <Route path="orders" element={<OrdersList />} />
             <Route path="orders/:id" element={<OrderDetail />} />
             <Route path="menu" element={<MenuAdmin />} />
+            <Route path="categories" element={<Categories />} />
+            <Route path="weekend" element={<WeekendMenus />} />
+            <Route path="allergens" element={<AllergensAdmin />} />
+            <Route path="customers" element={<Customers />} />
             <Route path="delivery" element={<DeliveryAdmin />} />
+            <Route path="collection" element={<CollectionAdmin />} />
+            <Route path="payments" element={<Payments />} />
+            <Route path="accounts" element={<Accounts />} />
             <Route path="hours" element={<HoursAdmin />} />
+            <Route path="offers" element={<PromotionsAdmin />} />
             <Route path="promotions" element={<PromotionsAdmin />} />
             <Route path="reports" element={<ReportsAdmin />} />
             <Route path="settings" element={<SettingsAdmin />} />

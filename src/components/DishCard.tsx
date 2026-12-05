@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Plus, Share2, AlertTriangle, Flame, CalendarDays, Check } from 'lucide-react'
 import { daysLabel, type MenuItem } from '@/lib/types'
-import { fromPrice, isOrderable } from '@/lib/data'
+import { fromPrice, isOrderable, setMenuAvailability, useWeekendDates } from '@/lib/data'
 import { priceLabel } from '@/lib/format'
 import { DishPlaceholder } from './Logo'
 import { DishOptionsModal } from './DishOptionsModal'
@@ -47,6 +47,27 @@ export function DaysBadge({ item }: { item: MenuItem }) {
   return <span className="chip gap-1 bg-gold-300/50 text-gold-700"><CalendarDays className="h-3 w-3" />{label}</span>
 }
 
+const fmtDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const fmtCutoff = (ts: string) => new Date(ts).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** Next available date, order cut-off and remaining places for a weekend set menu. */
+export function SetMenuStatus({ item }: { item: MenuItem }) {
+  const { data } = useWeekendDates()
+  const a = setMenuAvailability(item, data)
+  if (!a.isSetMenu) return null
+  const sides = data?.sides[item.id] ?? []
+  const sidesNode = sides.length ? <p className="mt-2 text-xs text-ink/70"><span className="font-semibold uppercase tracking-wide text-gold-700">Sides:</span> {sides.join(', ')}</p> : null
+  if (a.soldOut) return <>{sidesNode}<p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-chilli">{a.reason}</p></>
+  const n = a.next!
+  return (
+    <>{sidesNode}<div className="mt-3 rounded-lg bg-gold-300/25 px-3 py-2 text-xs text-ink/80">
+      <p><span className="font-semibold text-emerald-900">Next available:</span> {fmtDay(n.service_date)}</p>
+      {n.cutoff_at && <p>Order by {fmtCutoff(n.cutoff_at)}</p>}
+      {n.remaining !== null && n.remaining <= 10 && <p className="font-semibold text-chilli">Only {n.remaining} left for that day</p>}
+    </div></>
+  )
+}
+
 export function IncludesList({ item, compact = false }: { item: MenuItem; compact?: boolean }) {
   if (!item.includes?.length) return null
   return (
@@ -61,8 +82,10 @@ export function IncludesList({ item, compact = false }: { item: MenuItem; compac
 
 export function DishCard({ item, orderingOpen }: { item: MenuItem; orderingOpen: boolean }) {
   const [open, setOpen] = useState(false)
+  const { data: weekend } = useWeekendDates()
+  const setMenu = setMenuAvailability(item, weekend)
   const price = fromPrice(item)
-  const orderable = orderingOpen && isOrderable(item)
+  const orderable = orderingOpen && isOrderable(item) && !setMenu.soldOut
   const hasOptions = item.item_variants.some((v) => v.is_available) || item.item_extras.some((e) => e.is_available)
 
   async function share() {
@@ -92,12 +115,13 @@ export function DishCard({ item, orderingOpen }: { item: MenuItem; orderingOpen:
         </div>
         <p className="mt-1.5 text-sm leading-relaxed text-ink/70">{item.description || <span className="italic text-ink/45">Description coming soon.</span>}</p>
         <IncludesList item={item} compact />
+        <SetMenuStatus item={item} />
         <div className="mt-3 flex flex-wrap gap-1.5"><DaysBadge item={item} /><DietaryChips item={item} /></div>
         <div className="mt-3 border-t border-emerald-900/10 pt-3"><AllergenList item={item} compact /></div>
         <div className="mt-auto pt-4">
           <button disabled={!orderable} onClick={() => setOpen(true)} className="btn-primary w-full">
             <Plus className="h-4 w-4" />
-            {!orderingOpen ? 'Ordering opens soon' : !item.is_available ? 'Unavailable' : price === null ? 'Coming soon' : hasOptions ? 'Choose options' : 'Add to Basket'}
+            {!orderingOpen ? 'Ordering opens soon' : !item.is_available ? 'Unavailable' : setMenu.soldOut ? 'Not available' : price === null ? 'Coming soon' : hasOptions ? 'Choose options' : 'Add to Basket'}
           </button>
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, ChefHat, ShoppingBag, Clock, Truck, Store, Star, ShieldCheck } from 'lucide-react'
-import { useMenu, useReviews, useSettings } from '@/lib/data'
+import { useMenu, useReviews, useSettings, useSiteContent, useWeekendDates } from '@/lib/data'
 import { DishCard } from '@/components/DishCard'
 import { OpeningHoursList } from '@/components/OpeningHours'
 import { SocialLinks } from '@/components/Layout'
@@ -20,10 +20,15 @@ export default function Home() {
   const { data: s } = useSettings()
   const { data: menu } = useMenu()
   const { data: reviews } = useReviews()
+  const { data: content } = useSiteContent()
+  const { data: weekend } = useWeekendDates()
+  // Editable homepage text (Website Content in the dashboard), with the original wording as a fallback
+  const t = (key: string, fallback: string) => (content?.[key]?.trim() ? content[key] : fallback)
   const orderingOpen = !!s?.online_ordering_enabled && !s.kitchen_closed
   const weekendCat = menu?.categories.find((c) => c.slug === 'weekend-feasts')
-  const feasts = (menu?.items ?? []).filter((i) => weekendCat && i.category_id === weekendCat.id)
-  const featured = (menu?.items ?? []).filter((i) => i.is_featured && i.category_id !== weekendCat?.id).slice(0, 6)
+  const isFeast = (i: { id: string; category_id: string }) => (weekendCat && i.category_id === weekendCat.id) || !!weekend?.menuIds.includes(i.id)
+  const feasts = (menu?.items ?? []).filter(isFeast)
+  const featured = (menu?.items ?? []).filter((i) => i.is_featured && !isFeast(i)).slice(0, 6)
 
   return (
     <>
@@ -33,14 +38,14 @@ export default function Home() {
         <div className="absolute inset-0 bg-gradient-to-r from-emerald-950/90 via-emerald-900/70 to-emerald-900/30" />
         <div className="container-x relative grid items-center gap-10 py-20 sm:py-28 lg:grid-cols-[1.2fr_1fr]">
           <div className="animate-fade-up">
-            <p className="eyebrow !text-gold-400">One Island · Many Cultures</p>
-            <h1 className="mt-4 text-5xl font-semibold leading-[1.05] sm:text-6xl lg:text-7xl">Discover the Taste of <span className="italic text-gold-400">Sri Lanka</span></h1>
-            <p className="mt-6 max-w-xl text-lg text-cream-200/90">From traditional home cooking to the vibrant flavours of Colombo's street food, experience the island one dish at a time.</p>
+            <p className="eyebrow !text-gold-400">{t('hero_eyebrow', 'One Island · Many Cultures')}</p>
+            <h1 className="mt-4 text-5xl font-semibold leading-[1.05] sm:text-6xl lg:text-7xl">{t('hero_title', 'Discover the Taste of')} <span className="italic text-gold-400">{t('hero_title_highlight', 'Sri Lanka')}</span></h1>
+            <p className="mt-6 max-w-xl text-lg text-cream-200/90">{t('hero_text', "From traditional home cooking to the vibrant flavours of Colombo's street food, experience the island one dish at a time.")}</p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to="/order" className="btn-gold px-7 py-3.5 text-base"><ShoppingBag className="h-5 w-5" /> Order Online</Link>
               <Link to="/menu" className="btn border border-cream-50/40 px-7 py-3.5 text-base text-cream-50 hover:bg-cream-50/10">Explore Our Menu</Link>
             </div>
-            <p className="mt-6 text-sm text-cream-200/75">Collection and local delivery across Glasgow</p>
+            <p className="mt-6 text-sm text-cream-200/75">{t('hero_note', 'Collection and local delivery across Glasgow')}</p>
           </div>
           <div className="hidden justify-center lg:flex">
             <div className="relative">
@@ -62,14 +67,14 @@ export default function Home() {
         <section className="relative overflow-hidden bg-cream-200/60 py-16 sm:py-20">
           <div className="container-x">
             <div className="mx-auto max-w-2xl text-center">
-              <p className="eyebrow">Saturday &amp; Sunday</p>
-              <h2 className="section-title mt-2">The Weekend Sri Lankan Feast</h2>
-              <p className="mt-3 text-lg text-ink/70">Bring the flavours of Sri Lanka to your weekend.</p>
+              <p className="eyebrow">{t('weekend_eyebrow', 'Saturday & Sunday')}</p>
+              <h2 className="section-title mt-2">{t('weekend_title', 'The Weekend Sri Lankan Feast')}</h2>
+              <p className="mt-3 text-lg text-ink/70">{t('weekend_text', 'Bring the flavours of Sri Lanka to your weekend.')}</p>
             </div>
             <div className="mt-10 grid gap-5 md:grid-cols-3">
               {feasts.map((item) => <DishCard key={item.id} item={item} orderingOpen={orderingOpen} />)}
             </div>
-            <p className="mt-8 text-center text-sm text-ink/60">Weekend orders subject to availability. Advance ordering recommended.</p>
+            <p className="mt-8 text-center text-sm text-ink/60">{t('weekend_note', 'Weekend orders subject to availability. Advance ordering recommended.')}</p>
           </div>
         </section>
       )}
@@ -122,8 +127,8 @@ export default function Home() {
         </div>
         <div>
           <p className="eyebrow">Our Food Story</p>
-          <h2 className="section-title mt-2">The many kitchens of Sri Lanka</h2>
-          <p className="mt-4 leading-relaxed text-ink/75">Our menu brings together Sinhala, Tamil, Sri Lankan Muslim and Malay cooking, shaped by centuries of Indian, Arab, Portuguese, Dutch, British and Chinese influence. Every dish is cooked to order in our Glasgow kitchen.</p>
+          <h2 className="section-title mt-2">{t('story_teaser_title', 'The many kitchens of Sri Lanka')}</h2>
+          <p className="mt-4 leading-relaxed text-ink/75">{t('story_teaser_text', 'Our menu brings together Sinhala, Tamil, Sri Lankan Muslim and Malay cooking, shaped by centuries of Indian, Arab, Portuguese, Dutch, British and Chinese influence. Every dish is cooked to order in our Glasgow kitchen.')}</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link to="/our-story" className="btn-primary">Our Story</Link>
             <Link to="/heritage" className="btn-outline">Sri Lankan Food Heritage</Link>

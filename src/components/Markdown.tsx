@@ -1,10 +1,13 @@
-// Tiny, safe markdown renderer for owner-edited pages: paragraphs, **bold**, *italic*, lists and ## headings.
+// Tiny, safe markdown renderer for owner-edited pages: paragraphs, **bold**, *italic*, [links](/page), lists and ## headings.
 // All text is escaped first, so no HTML from the database can run in the page.
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 const inline = (s: string) =>
   esc(s)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    // Links only to pages on this site (/...) or secure websites (https://...)
+    .replace(/\[([^\]]+)\]\((\/(?!\/)[^\s)]*|https:\/\/[^\s)]+)\)/g, (_m, text: string, href: string) =>
+      `<a href="${href}"${href.startsWith('/') ? '' : ' target="_blank" rel="noopener noreferrer"'} class="underline">${text}</a>`)
 
 export function renderMarkdown(md: string): string {
   const blocks = md.replace(/\r\n/g, '\n').split(/\n{2,}/)

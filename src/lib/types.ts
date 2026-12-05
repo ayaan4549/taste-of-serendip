@@ -68,6 +68,7 @@ export interface MenuItem {
   sort_order: number
   available_days: number[] | null
   includes: string[]
+  hidden_from_menu?: boolean
   item_variants: Variant[]
   item_extras: Extra[]
   item_allergens: (ItemAllergen & { allergens: { name: string } | null })[]
@@ -97,6 +98,41 @@ export interface Settings {
   halal_statement_enabled: boolean
   halal_statement_text: string | null
   allergen_notice: string | null
+  announcement_enabled: boolean
+  announcement_text: string | null
+  announcement_link: string | null
+}
+
+export interface WeekendMenu {
+  id: string
+  menu_item_id: string
+  days: number[]
+  available_from: string | null
+  available_until: string | null
+  cutoff_weekday: number | null
+  cutoff_time: string | null
+  max_orders_per_day: number | null
+  collection_enabled: boolean
+  delivery_enabled: boolean
+  collection_slot_ids: string[] | null
+  delivery_slot_ids: string[] | null
+  delivery_fee_pence: number | null
+  sides: string[]
+  is_published: boolean
+  ordering_paused: boolean
+  sort_order?: number
+}
+
+/** One row per published set menu and date it can be served (from weekend_menu_status). */
+export interface WeekendDate {
+  menu_item_id: string
+  service_date: string
+  sold: number
+  max_orders: number | null
+  remaining: number | null
+  cutoff_at: string | null
+  is_open: boolean
+  reason: 'paused' | 'closed' | 'sold_out' | null
 }
 
 export interface OpeningHour {

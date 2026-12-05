@@ -58,17 +58,18 @@ export default function Checkout() {
 
   // Time slots for the chosen method (limited to certain days if the basket has e.g. weekend-only feasts)
   const itemIdsKey = [...new Set(lines.map((l) => l.menu_item_id))].sort().join(',')
+  const qtyKey = JSON.stringify(Object.fromEntries([...lines.reduce((m, l) => m.set(l.menu_item_id, (m.get(l.menu_item_id) ?? 0) + l.quantity), new Map<string, number>())].sort()))
   useEffect(() => {
     if (!status?.ordering_open) return
     setDays(null); setSlotsError(null); setSlotId('')
-    callFunction<{ days: SlotDay[]; limited_days: number[] | null; limited_items: string[] }>('checkout', { action: 'slots', fulfilment, item_ids: itemIdsKey ? itemIdsKey.split(',') : [] })
+    callFunction<{ days: SlotDay[]; limited_days: number[] | null; limited_items: string[] }>('checkout', { action: 'slots', fulfilment, item_ids: itemIdsKey ? itemIdsKey.split(',') : [], quantities: JSON.parse(qtyKey) })
       .then((r) => {
         setDays(r.days); setDate(r.days[0]?.date ?? '')
         const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
         setLimitedNote(r.limited_days ? (r.limited_days.length ? `${r.limited_items.join(', ')} ${r.limited_items.length > 1 ? 'are' : 'is'} available on ${[1, 2, 3, 4, 5, 6, 0].filter((d) => r.limited_days!.includes(d)).map((d) => names[d]).join(' and ')} only, so only those days are shown.` : `${r.limited_items.join(' and ')} can't be ordered for the same day. Please order them separately.`) : null)
       })
       .catch((e) => setSlotsError(e.message))
-  }, [fulfilment, status?.ordering_open, itemIdsKey])
+  }, [fulfilment, status?.ordering_open, itemIdsKey, qtyKey])
 
   useEffect(() => { if (fulfilment === 'delivery' && paymentMethod === 'pay_on_collection') setPaymentMethod('card') }, [fulfilment, paymentMethod])
 
@@ -125,8 +126,8 @@ export default function Checkout() {
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Something went wrong.')
       if (err instanceof ApiError && err.code === 'SESSION_EXPIRED') idemKey.current = uuid()
-      if (err instanceof ApiError && (err.code === 'SLOT_FULL' || err.code === 'BAD_SLOT')) {
-        callFunction<{ days: SlotDay[] }>('checkout', { action: 'slots', fulfilment }).then((r) => setDays(r.days)).catch(() => {})
+      if (err instanceof ApiError && ['SLOT_FULL', 'BAD_SLOT', 'MENU_DATE_UNAVAILABLE'].includes(err.code ?? '')) {
+        callFunction<{ days: SlotDay[] }>('checkout', { action: 'slots', fulfilment, item_ids: itemIdsKey ? itemIdsKey.split(',') : [], quantities: JSON.parse(qtyKey) }).then((r) => setDays(r.days)).catch(() => {})
       }
     }
     setSubmitting(false)

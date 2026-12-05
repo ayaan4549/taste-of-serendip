@@ -31,6 +31,7 @@ Deno.serve(async (req) => {
     const data = await res.json();
     if (!res.ok) return json({ error: data?.error?.message ?? "Refund failed" }, 400);
     await db.from("order_status_history").insert({ order_id, status: "cancelled", note: `Refund requested by staff (${data.id})`, changed_by: user.id });
+    await db.from("admin_audit_log").insert({ actor: user.id, actor_email: user.email, action: "refund", table_name: "orders", record_id: order_id, changes: { refund_id: data.id, status: data.status } });
     await db.from("orders").update({ status: "cancelled" }).eq("id", order_id).in("status", ["new", "accepted", "preparing"]);
     return json({ ok: true, refund_id: data.id, status: data.status });
   } catch (e) {

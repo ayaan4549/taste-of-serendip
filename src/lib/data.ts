@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { supabase } from './supabase'
-import type { Allergen, Category, MenuItem, OpeningHour, Settings } from './types'
+import type { Allergen, Category, MenuItem, OpeningHour, Settings, WeekendDate } from './types'
 
 // Small in-memory cache so public data loads once per visit.
 const cache = new Map<string, unknown>()
@@ -49,6 +49,7 @@ export function useMenu() {
       supabase
         .from('menu_items')
         .select('*, item_variants(*), item_extras(*), item_allergens(*, allergens(name))')
+        .eq('hidden_from_menu', false)
         .order('sort_order'),
       supabase.from('allergens').select('*').order('sort_order'),
     ])
@@ -86,6 +87,59 @@ export function useReviews() {
     if (error) throw error
     return data ?? []
   })
+}
+
+export function useSiteContent() {
+  return useCached<Record<string, string>>('content', async () => {
+    const { data, error } = await supabase.from('site_content').select('key, value')
+    if (error) throw error
+    return Object.fromEntries((data ?? []).map((r) => [r.key, r.value]))
+  })
+}
+
+export function useFaqs() {
+  return useCached<{ id: string; question: string; answer: string }[]>('faqs', async () => {
+    const { data, error } = await supabase.from('faqs').select('id, question, answer').eq('is_published', true).order('sort_order')
+    if (error) throw error
+    return data ?? []
+  })
+}
+
+/** Upcoming dates for published weekend set menus, with cut-off and remaining capacity. */
+export function useWeekendDates() {
+  return useCached<{ menuIds: string[]; dates: WeekendDate[]; sides: Record<string, string[]> }>('weekend', async () => {
+    const [m, d] = await Promise.all([
+      supabase.from('weekend_menus').select('menu_item_id, sides').eq('is_published', true),
+      supabase.rpc('weekend_menu_status', { _days: 31 }),
+    ])
+    if (m.error) throw m.error
+    if (d.error) throw d.error
+    return {
+      menuIds: (m.data ?? []).map((r) => r.menu_item_id as string),
+      dates: (d.data ?? []) as WeekendDate[],
+      sides: Object.fromEntries((m.data ?? []).map((r) => [r.menu_item_id as string, (r.sides ?? []) as string[]])),
+    }
+  })
+}
+
+export interface SetMenuAvailability {
+  isSetMenu: boolean
+  next: WeekendDate | null   // next date that can still be ordered
+  soldOut: boolean           // set menu with no orderable dates in the next month
+  reason: string | null
+}
+
+export function setMenuAvailability(item: MenuItem, w: { menuIds: string[]; dates: WeekendDate[] } | undefined): SetMenuAvailability {
+  if (!w || !w.menuIds.includes(item.id)) return { isSetMenu: false, next: null, soldOut: false, reason: null }
+  const rows = w.dates.filter((d) => d.menu_item_id === item.id)
+  const next = rows.find((d) => d.is_open) ?? null
+  let reason: string | null = null
+  if (!next) {
+    if (!rows.length) reason = 'Not available to order at the moment'
+    else if (rows.every((r) => r.reason === 'closed')) reason = 'Orders have closed for the coming dates'
+    else reason = 'Sold out for the coming weekends'
+  }
+  return { isSetMenu: true, next, soldOut: !next, reason }
 }
 
 /** Lowest orderable price for a dish, or null if not yet confirmed. */
