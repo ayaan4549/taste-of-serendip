@@ -24,16 +24,6 @@ export function offered(g: FeastGroup): FeastOption[] {
     .sort((a, b) => a.sort_order - b.sort_order)
 }
 
-/** Extras that duplicate a choice in this feast's active groups (e.g. a free "Beef Curry" extra
- *  when "Choose 1 Curry" offers Beef curry). Hidden while choices are active, so a customer
- *  can't end up with a second curry. Matching is by name, ignoring case and spacing. */
-export const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
-export function duplicateExtraNames(cfg: FeastConfig | undefined): Set<string> {
-  const out = new Set<string>()
-  for (const g of cfg?.groups ?? []) if (g.is_active) for (const o of g.feast_choice_options) out.add(norm(o.name))
-  return out
-}
-
 export const pickedCount = (p: Picks | undefined) => Object.values(p ?? {}).reduce((a, n) => a + n, 0)
 
 export function ruleText(g: FeastGroup): string {
