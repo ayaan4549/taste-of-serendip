@@ -17,10 +17,10 @@ export function groupsFor(cfg: FeastConfig | undefined, variantId: string | null
     .sort((a, b) => a.sort_order - b.sort_order)
 }
 
-/** Options a customer may pick (meat/poultry only when halal supply is confirmed). */
+/** Options shown to customers: switched on by the admin, and meat/poultry only when halal supply is confirmed. */
 export function offered(g: FeastGroup): FeastOption[] {
   return g.feast_choice_options
-    .filter((o) => !(['meat', 'poultry'].includes(o.kind) && !o.halal_verified))
+    .filter((o) => o.is_available && !(['meat', 'poultry'].includes(o.kind) && !o.halal_verified))
     .sort((a, b) => a.sort_order - b.sort_order)
 }
 

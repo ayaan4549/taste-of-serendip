@@ -44,6 +44,11 @@ test('meat without halal-verified supplier is never offered; fish always can be'
   assert.deepEqual(names, ['chicken', 'fish', 'mutton'])
 })
 
+test('options switched off by the admin are hidden from customers', () => {
+  const g = grp('curry', 1, 1, [opt('chicken', 'poultry', { halal_verified: true }), opt('fish', 'fish', { is_available: false })])
+  assert.deepEqual(offered(g).map((o) => o.id), ['chicken'])
+})
+
 test('premium charges add to the price, and choices snapshot carries them', () => {
   const g = groupsFor(ceylon, 'individual')
   const sel = { main: { rice: 1 }, veg: { dhal: 1, beet: 1 }, protein: { mutton: 1 } }

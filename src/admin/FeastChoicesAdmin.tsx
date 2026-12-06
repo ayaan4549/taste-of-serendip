@@ -117,7 +117,7 @@ export function FeastChoicesEditor({ row, onClose, onChanged, toast }: { row: Ro
     if (!o.is_available && HALAL_KINDS.includes(o.kind) && !o.halal_verified) return toast.fail({ message: `Tick "Halal-verified supplier confirmed" on ${o.name} before offering it.` })
     const { error } = await supabase.from('feast_choice_options').update({ is_available: !o.is_available }).eq('id', o.id)
     if (error) return toast.fail(error)
-    toast.ok(o.is_available ? `${o.name} marked sold out` : `${o.name} available again`); changed()
+    toast.ok(o.is_available ? `${o.name} switched off: hidden from customers` : `${o.name} switched on: offered to customers`); changed()
   }
   async function removeGroup(g: FeastGroup) {
     if (!confirm(`Remove the group "${g.heading}" and its ${g.feast_choice_options.length} option(s) from ${item.name}? Past orders keep their recorded choices. You can switch the group off instead to hide it.`)) return
@@ -174,7 +174,7 @@ export function FeastChoicesEditor({ row, onClose, onChanged, toast }: { row: Ro
                       {g.allow_repeats ? ' · same dish can be picked more than once' : ''}
                       {' · '}{g.variant_ids?.length ? `Sizes: ${variants.filter((v) => g.variant_ids!.includes(v.id)).map((v) => v.name).join(', ')}` : 'All sizes'}
                     </p>
-                    {short && <p className="mt-1 text-xs font-semibold text-amber-800">Needs at least {g.min_choices} available option{g.min_choices === 1 ? '' : 's'} before customers can complete this feast.</p>}
+                    {short && <p className="mt-1 text-xs font-semibold text-amber-800">Needs at least {g.min_choices} offered option{g.min_choices === 1 ? '' : 's'} before customers can complete this feast.</p>}
                   </div>
                   <div className="flex gap-1">
                     <button onClick={() => moveGroup(g, -1)} disabled={gi === 0} className="btn-ghost !p-2" aria-label="Move up"><ArrowUp className="h-4 w-4" /></button>
@@ -198,7 +198,7 @@ export function FeastChoicesEditor({ row, onClose, onChanged, toast }: { row: Ro
                           </p>
                         </div>
                         <div className="flex items-center gap-1">
-                          <button onClick={() => toggleOption(o)} className={`chip cursor-pointer ${o.is_available && !needsHalal ? 'bg-emerald-100 text-emerald-800' : 'bg-ink/10 text-ink/60'}`}>{needsHalal ? 'Hidden' : o.is_available ? 'Available' : 'Sold out'}</button>
+                          <button onClick={() => toggleOption(o)} className={`chip cursor-pointer ${o.is_available && !needsHalal ? 'bg-emerald-100 text-emerald-800' : 'bg-ink/10 text-ink/60'}`}>{needsHalal ? 'Hidden (halal not confirmed)' : o.is_available ? 'Offered' : 'Off (hidden)'}</button>
                           <button onClick={() => moveOption(g, o, -1)} disabled={oi === 0} className="btn-ghost !p-1.5" aria-label="Move up"><ArrowUp className="h-3.5 w-3.5" /></button>
                           <button onClick={() => moveOption(g, o, 1)} disabled={oi === opts.length - 1} className="btn-ghost !p-1.5" aria-label="Move down"><ArrowDown className="h-3.5 w-3.5" /></button>
                           <button onClick={() => setEditOption({ group: g, option: o })} className="btn-ghost !p-1.5" aria-label="Edit option"><Pencil className="h-3.5 w-3.5" /></button>
@@ -355,7 +355,7 @@ function OptionEditor({ group, option, preset, dishes, onClose, onSaved, toast }
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Daily limit (optional)" hint="Portions per date. Blank = no limit."><input className="input" inputMode="numeric" value={f.limit} onChange={(e) => setF({ ...f, limit: e.target.value.replace(/\D/g, '') })} placeholder="No limit" /></Field>
-          <div className="pt-6"><Toggle checked={f.available} onChange={(v) => setF({ ...f, available: v })} label="Available" hint="Off = shown as sold out." /></div>
+          <div className="pt-6"><Toggle checked={f.available} onChange={(v) => setF({ ...f, available: v })} label="Offered to customers" hint="Off = hidden from customers." /></div>
         </div>
         <div className="flex justify-end gap-2 border-t border-emerald-900/10 pt-4"><button onClick={onClose} className="btn-ghost">Cancel</button><button onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Save'}</button></div>
       </div>
