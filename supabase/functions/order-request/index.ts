@@ -168,6 +168,7 @@ async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment
   return days;
 }
 
+const norm = (s: string) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 const PORK = /\b(pork|pig|bacon|ham|hams|lard|gammon|prosciutto|pancetta|chorizo|salami|pepperoni|porchetta|crackling)\b/i;
 
 /** Checks a feast's choices against that feast's own rules and returns the order snapshot. */
@@ -254,9 +255,12 @@ async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: 
     const choices = feastChoices(item, variant, (fgroups ?? []).filter((g: any) => g.menu_item_id === item.id), l.choices);
     const premiumPerUnit = choices.reduce((a, c) => a + c.premium_pence * c.quantity, 0);
     let extrasPerUnit = 0;
+    const itemGroups = (fgroups ?? []).filter((g: any) => g.menu_item_id === item.id);
+    const choiceNames = new Set(itemGroups.flatMap((g: any) => (g.feast_choice_options ?? []).map((o: any) => norm(o.name))));
     const chosenExtras = (l.extras ?? []).map((e: any) => {
       const ex = (extras ?? []).find((x: any) => x.id === e.extra_id && x.menu_item_id === item.id);
       if (!ex || !ex.is_available) throw new UserError(`An extra for ${item.name} is no longer available.`, "EXTRA_UNAVAILABLE");
+      if (choiceNames.has(norm(ex.name))) throw new UserError(`${ex.name} is now chosen in the feast itself. Please refresh and choose it there.`, "EXTRA_DUPLICATES_CHOICE");
       if (ex.price_pence === null) throw new UserError(`${ex.name} can't be added yet: its price hasn't been confirmed.`, "PRICE_TBC");
       const eq = Math.floor(Number(e.quantity));
       if (!(eq >= 1 && eq <= ex.max_quantity)) throw new UserError(`Invalid quantity for ${ex.name}.`);

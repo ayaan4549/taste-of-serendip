@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { feastUnitPrice, groupsFor, missing, offered, premiumTotal, quantityLimits, toChoices, PORK_WORDS } from './feast.ts'
+import { duplicateExtraNames, feastUnitPrice, groupsFor, missing, norm, offered, premiumTotal, quantityLimits, toChoices, PORK_WORDS } from './feast.ts'
 import type { FeastConfig, FeastGroup, FeastOption, MenuItem } from './types.ts'
 
 const opt = (id: string, kind: FeastOption['kind'], extra: Partial<FeastOption> = {}): FeastOption => ({
@@ -74,4 +74,13 @@ test('per-person limits', () => {
 test('pork words are blocked, but names like Hambantota or Hamid are not', () => {
   for (const bad of ['Pork curry', 'Devilled bacon', 'ham sandwich', 'Lard roti']) assert.ok(PORK_WORDS.test(bad), bad)
   for (const ok of ['Hambantota fish curry', "Hamid's babath", 'Champignon', 'Ceylon chicken']) assert.ok(!PORK_WORDS.test(ok), ok)
+})
+
+test('a free "Beef Curry" extra is hidden once the feast offers Beef curry as a choice', () => {
+  const cfg = { ...ceylon, groups: [grp('curry', 1, 1, [opt('b', 'meat', { name: 'Beef curry', halal_verified: true })])] }
+  const d = duplicateExtraNames(cfg)
+  assert.ok(d.has(norm('Beef Curry')))
+  assert.ok(d.has(norm('  beef   CURRY ')))
+  assert.ok(!d.has(norm('Extra papadam')))
+  assert.equal(duplicateExtraNames({ ...ceylon, groups: [] }).size, 0) // no choice groups: extra stays as it is today
 })

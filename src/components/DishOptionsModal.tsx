@@ -4,7 +4,7 @@ import type { MenuItem } from '@/lib/types'
 import { gbp } from '@/lib/format'
 import { useCart } from '@/store/cart'
 import { useFeastConfigs, useMenu } from '@/lib/data'
-import { feastUnitPrice, groupsFor, missing, premiumTotal, quantityLimits, toChoices, type Selection } from '@/lib/feast'
+import { duplicateExtraNames, feastUnitPrice, groupsFor, missing, norm, premiumTotal, quantityLimits, toChoices, type Selection } from '@/lib/feast'
 import { AllergenList, DaysBadge, DietaryChips, IncludesList } from './DishCard'
 import { FeastChoiceGroups, HalalBadge } from './FeastChoices'
 
@@ -17,7 +17,8 @@ export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: (
     m.item_allergens.map((a) => (a.presence === 'may_contain' ? `may contain ${a.allergens?.name ?? ''}` : a.allergens?.name ?? '')).filter(Boolean).join(', ')])), [menu])
   const perPerson = cfg?.pricing_mode === 'per_person'
   const variants = item.item_variants.filter((v) => v.is_available && (perPerson || (v.price_pence ?? item.base_price_pence) !== null))
-  const extras = item.item_extras.filter((e) => e.is_available && e.price_pence !== null)
+  const dupes = duplicateExtraNames(cfg)
+  const extras = item.item_extras.filter((e) => e.is_available && e.price_pence !== null && !dupes.has(norm(e.name)))
   const [variantId, setVariantId] = useState<string | null>(variants.find((v) => v.is_default)?.id ?? variants[0]?.id ?? null)
   const [extraQty, setExtraQty] = useState<Record<string, number>>({})
   const limits = quantityLimits(cfg)
