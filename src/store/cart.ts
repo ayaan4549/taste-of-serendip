@@ -8,6 +8,15 @@ export interface CartExtra {
   quantity: number
 }
 
+export interface CartChoice {
+  group_id: string
+  option_id: string
+  group_heading: string
+  option_name: string
+  premium_pence: number
+  quantity: number
+}
+
 export interface CartLine {
   key: string // unique per item+variant+extras+instructions combination
   menu_item_id: string
@@ -17,6 +26,9 @@ export interface CartLine {
   variant_name: string | null
   unit_price_pence: number // display only: the server always re-prices
   extras: CartExtra[]
+  choices?: CartChoice[] // weekend feast choices (premium charges are per unit)
+  /** 'people' when the feast is priced per person: quantity = number of people */
+  quantity_unit?: 'people' | null
   quantity: number
   special_instructions: string
 }
@@ -34,7 +46,12 @@ interface CartState {
 }
 
 const lineKey = (l: Omit<CartLine, 'key'>) =>
-  [l.menu_item_id, l.variant_id ?? '', l.extras.map((e) => `${e.extra_id}x${e.quantity}`).sort().join(','), l.special_instructions.trim()].join('|')
+  [
+    l.menu_item_id, l.variant_id ?? '',
+    l.extras.map((e) => `${e.extra_id}x${e.quantity}`).sort().join(','),
+    (l.choices ?? []).map((c) => `${c.option_id}x${c.quantity}`).sort().join(','),
+    l.special_instructions.trim(),
+  ].join('|')
 
 export const useCart = create<CartState>()(
   persist(
@@ -65,8 +82,18 @@ export const useCart = create<CartState>()(
   ),
 )
 
+export const choicesPerUnit = (l: Pick<CartLine, 'choices'>) => (l.choices ?? []).reduce((a, c) => a + c.premium_pence * c.quantity, 0)
+
 export const lineTotal = (l: CartLine) =>
-  (l.unit_price_pence + l.extras.reduce((a, e) => a + e.unit_price_pence * e.quantity, 0)) * l.quantity
+  (l.unit_price_pence + choicesPerUnit(l) + l.extras.reduce((a, e) => a + e.unit_price_pence * e.quantity, 0)) * l.quantity
+
+/** "Choose 1 Main: Yellow rice · Choose 2 Vegetable Dishes: Dhal, Beetroot" */
+export const choicesText = (choices: { group_heading: string; option_name: string; quantity: number }[] | undefined) => {
+  if (!choices?.length) return ''
+  const byGroup = new Map<string, string[]>()
+  for (const c of choices) byGroup.set(c.group_heading, [...(byGroup.get(c.group_heading) ?? []), c.option_name + (c.quantity > 1 ? ` ×${c.quantity}` : '')])
+  return [...byGroup.values()].map((v) => v.join(', ')).join(' · ')
+}
 
 export const cartCount = (lines: CartLine[]) => lines.reduce((a, l) => a + l.quantity, 0)
 export const cartSubtotal = (lines: CartLine[]) => lines.reduce((a, l) => a + lineTotal(l), 0)
@@ -78,5 +105,6 @@ export const toServerItems = (lines: CartLine[]) =>
     variant_id: l.variant_id,
     quantity: l.quantity,
     extras: l.extras.map((e) => ({ extra_id: e.extra_id, quantity: e.quantity })),
+    choices: (l.choices ?? []).map((c) => ({ option_id: c.option_id, quantity: c.quantity })),
     special_instructions: l.special_instructions,
   }))

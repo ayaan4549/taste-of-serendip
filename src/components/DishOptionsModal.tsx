@@ -3,16 +3,28 @@ import { Minus, Plus, X } from 'lucide-react'
 import type { MenuItem } from '@/lib/types'
 import { gbp } from '@/lib/format'
 import { useCart } from '@/store/cart'
+import { useFeastConfigs, useMenu } from '@/lib/data'
+import { feastUnitPrice, groupsFor, missing, premiumTotal, quantityLimits, toChoices, type Selection } from '@/lib/feast'
 import { AllergenList, DaysBadge, DietaryChips, IncludesList } from './DishCard'
+import { FeastChoiceGroups, HalalBadge } from './FeastChoices'
 
 export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: () => void }) {
   const add = useCart((s) => s.add)
-  const variants = item.item_variants.filter((v) => v.is_available && (v.price_pence ?? item.base_price_pence) !== null)
+  const { data: feasts } = useFeastConfigs()
+  const cfg = feasts?.[item.id]
+  const { data: menu } = useMenu()
+  const allergens = useMemo(() => Object.fromEntries((menu?.items ?? []).filter((m) => m.allergens_verified).map((m) => [m.id,
+    m.item_allergens.map((a) => (a.presence === 'may_contain' ? `may contain ${a.allergens?.name ?? ''}` : a.allergens?.name ?? '')).filter(Boolean).join(', ')])), [menu])
+  const perPerson = cfg?.pricing_mode === 'per_person'
+  const variants = item.item_variants.filter((v) => v.is_available && (perPerson || (v.price_pence ?? item.base_price_pence) !== null))
   const extras = item.item_extras.filter((e) => e.is_available && e.price_pence !== null)
   const [variantId, setVariantId] = useState<string | null>(variants.find((v) => v.is_default)?.id ?? variants[0]?.id ?? null)
   const [extraQty, setExtraQty] = useState<Record<string, number>>({})
-  const [qty, setQty] = useState(1)
+  const limits = quantityLimits(cfg)
+  const [qty, setQty] = useState(limits.min)
   const [notes, setNotes] = useState('')
+  const [sel, setSel] = useState<Selection>({})
+  useEffect(() => { setQty((q) => Math.max(limits.min, Math.min(limits.max, q))) }, [limits.min, limits.max])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -22,9 +34,14 @@ export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: (
   }, [onClose])
 
   const variant = variants.find((v) => v.id === variantId) ?? null
-  const unit = (variant ? variant.price_pence ?? item.base_price_pence : item.base_price_pence) ?? 0
+  const unitOrNull = feastUnitPrice(item, cfg, variant)
+  const unit = unitOrNull ?? 0
+  const groups = useMemo(() => groupsFor(cfg, variant?.id ?? null), [cfg, variant?.id])
+  const todo = missing(groups, sel)
+  const premiums = premiumTotal(groups, sel)
   const extrasPerUnit = useMemo(() => extras.reduce((a, e) => a + (extraQty[e.id] ?? 0) * (e.price_pence ?? 0), 0), [extras, extraQty])
-  const total = (unit + extrasPerUnit) * qty
+  const total = (unit + premiums + extrasPerUnit) * qty
+  const canAdd = unitOrNull !== null && !(variants.length > 0 && !variant) && todo.length === 0
 
   function setExtra(id: string, n: number, max: number) {
     setExtraQty((s) => ({ ...s, [id]: Math.max(0, Math.min(max, n)) }))
@@ -38,6 +55,8 @@ export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: (
       variant_id: variant?.id ?? null,
       variant_name: variant?.name ?? null,
       unit_price_pence: unit,
+      choices: toChoices(groups, sel),
+      quantity_unit: perPerson ? 'people' : null,
       extras: extras.filter((e) => (extraQty[e.id] ?? 0) > 0).map((e) => ({ extra_id: e.id, name: e.name, unit_price_pence: e.price_pence ?? 0, quantity: extraQty[e.id] })),
       quantity: qty,
       special_instructions: notes.trim(),
@@ -45,7 +64,7 @@ export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: (
     onClose()
   }
 
-  const groups: { title: string; list: typeof extras }[] = [
+  const extraGroups: { title: string; list: typeof extras }[] = [
     { title: 'Accompaniments', list: extras.filter((e) => e.kind === 'accompaniment') },
     { title: 'Extras', list: extras.filter((e) => e.kind === 'extra') },
   ]
@@ -57,31 +76,35 @@ export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: (
           <div>
             <h2 id="dish-title" className="font-display text-2xl font-semibold text-emerald-900">{item.name}</h2>
             {item.description && <p className="mt-1 text-sm text-ink/70">{item.description}</p>}
-            <div className="mt-2 flex flex-wrap gap-1.5"><DaysBadge item={item} /><DietaryChips item={item} /></div>
+            <div className="mt-2 flex flex-wrap gap-1.5"><DaysBadge item={item} /><DietaryChips item={item} />{cfg?.halal_confirmed && <HalalBadge />}</div>
           </div>
           <button onClick={onClose} className="rounded-full p-2 hover:bg-emerald-800/5" aria-label="Close"><X className="h-5 w-5" /></button>
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto p-5">
-          <IncludesList item={item} />
+          {!groups.length && <IncludesList item={item} />}
           {variants.length > 0 && (
             <fieldset>
-              <legend className="mb-2 font-semibold text-emerald-900">Choose an option</legend>
+              <legend className="mb-2 font-semibold text-emerald-900">{cfg ? 'Choose a size' : 'Choose an option'}</legend>
               <div className="space-y-2">
                 {variants.map((v) => (
                   <label key={v.id} className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 ${variantId === v.id ? 'border-emerald-700 bg-emerald-50' : 'border-emerald-900/15 bg-white'}`}>
                     <span className="flex items-center gap-3">
                       <input type="radio" name="variant" checked={variantId === v.id} onChange={() => setVariantId(v.id)} className="accent-emerald-800" />
-                      {v.name}
+                      <span>{v.name}{v.serves ? <span className="block text-xs text-ink/55">Serves {v.serves}</span> : null}</span>
                     </span>
-                    <span className="font-medium">{gbp(v.price_pence ?? item.base_price_pence ?? 0)}</span>
+                    {!perPerson && <span className="font-medium">{gbp(v.price_pence ?? item.base_price_pence ?? 0)}</span>}
                   </label>
                 ))}
               </div>
             </fieldset>
           )}
 
-          {groups.filter((g) => g.list.length).map((g) => (
+          {perPerson && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{unitOrNull === null ? 'Price to be confirmed' : <><strong>{gbp(unit)}</strong> per person</>}{cfg?.min_people ? ` · minimum ${cfg.min_people} people` : ''}{cfg?.max_people ? ` · up to ${cfg.max_people}` : ''}</p>}
+
+          {groups.length > 0 && <FeastChoiceGroups groups={groups} sel={sel} onChange={setSel} perPerson={perPerson} allergens={allergens} />}
+
+          {extraGroups.filter((g) => g.list.length).map((g) => (
             <fieldset key={g.title}>
               <legend className="mb-2 font-semibold text-emerald-900">{g.title} <span className="text-sm font-normal text-ink/50">(optional)</span></legend>
               <div className="space-y-2">
@@ -114,13 +137,16 @@ export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: (
           <div className="rounded-xl bg-cream-200/60 p-3"><AllergenList item={item} /></div>
         </div>
 
+        {todo.length > 0 && <p className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900" role="status">Please choose {todo.join(', ')}.</p>}
+        {unitOrNull === null && <p className="border-t border-emerald-900/10 bg-cream-100 px-4 py-2 text-sm text-ink/70">This feast's price hasn't been confirmed yet, so it can't be ordered.</p>}
         <div className="flex items-center gap-3 border-t border-emerald-900/10 p-4">
           <div className="flex items-center gap-2">
-            <button onClick={() => setQty(Math.max(1, qty - 1))} className="flex h-11 w-11 items-center justify-center rounded-full border border-emerald-900/20" aria-label="Decrease quantity"><Minus className="h-4 w-4" /></button>
+            {perPerson && <span className="text-xs text-ink/60">People</span>}
+            <button onClick={() => setQty(Math.max(limits.min, qty - 1))} disabled={qty <= limits.min} className="flex h-11 w-11 items-center justify-center rounded-full border border-emerald-900/20" aria-label="Decrease quantity"><Minus className="h-4 w-4" /></button>
             <span className="w-6 text-center text-lg font-semibold" aria-live="polite">{qty}</span>
-            <button onClick={() => setQty(Math.min(50, qty + 1))} className="flex h-11 w-11 items-center justify-center rounded-full border border-emerald-900/20" aria-label="Increase quantity"><Plus className="h-4 w-4" /></button>
+            <button onClick={() => setQty(Math.min(limits.max, qty + 1))} disabled={qty >= limits.max} className="flex h-11 w-11 items-center justify-center rounded-full border border-emerald-900/20" aria-label="Increase quantity"><Plus className="h-4 w-4" /></button>
           </div>
-          <button onClick={addToBasket} disabled={variants.length > 0 && !variant} className="btn-primary flex-1">Add · {gbp(total)}</button>
+          <button onClick={addToBasket} disabled={!canAdd} className="btn-primary flex-1">Add · {gbp(total)}</button>
         </div>
       </div>
     </div>

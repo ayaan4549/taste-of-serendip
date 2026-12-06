@@ -204,7 +204,7 @@ interface FullOrder extends OrderRow {
   delivery_instructions: string | null; order_notes: string | null; admin_notes: string | null
   items_subtotal_pence: number; extras_total_pence: number; delivery_fee_pence: number; discount_pence: number; discount_code: string | null
   suggested_deposit_pence: number | null; balance_due_at: string | null; decline_reason: string | null; cancellation_reason: string | null; quote_sent_at: string | null; quote_notes: string | null
-  order_items: { id: string; menu_item_id: string | null; item_name: string; variant_name: string | null; unit: string | null; quantity: number; line_total_pence: number; special_instructions: string | null; order_item_extras: { name: string; quantity: number }[] }[]
+  order_items: { id: string; menu_item_id: string | null; item_name: string; variant_name: string | null; unit: string | null; quantity: number; line_total_pence: number; special_instructions: string | null; order_item_extras: { name: string; quantity: number }[]; order_item_choices?: { group_heading: string; option_name: string; quantity: number; premium_pence: number; sort_order: number }[] }[]
   order_status_history: { status: OrderStatus; note: string | null; created_at: string }[]
   payments: { id: string; status: string; kind: string | null; method: string | null; verification: string | null; amount_pence: number; reference: string | null; note: string | null; paid_at: string | null; recorded_by_email: string | null; stripe_payment_intent_id: string | null; created_at: string }[]
   order_messages: { id: string; direction: string; kind: string; subject: string | null; body: string; email_status: string; created_by_email: string | null; created_at: string }[]
@@ -236,7 +236,7 @@ export function OrderDetail() {
   const toast = useToast()
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('orders').select('*, order_items(*, order_item_extras(*)), order_status_history(*), payments(*), order_messages(*), special_order_details(*), quote_lines(*)').eq('id', id!).single()
+    const { data } = await supabase.from('orders').select('*, order_items(*, order_item_extras(*), order_item_choices(*)), order_status_history(*), payments(*), order_messages(*), special_order_details(*), quote_lines(*)').eq('id', id!).single()
     if (!data) return
     const order = data as unknown as FullOrder
     if (Array.isArray(order.special_order_details)) order.special_order_details = (order.special_order_details as unknown as FullOrder['special_order_details'][])[0] ?? null
@@ -347,6 +347,7 @@ export function OrderDetail() {
               {o.order_items.map((i) => (
                 <li key={i.id} className="py-3">
                   <div className="flex justify-between gap-3 text-base"><span><strong className="text-xl">{i.quantity}{i.unit ? ` ${UNIT_LABELS[i.unit] ?? i.unit}` : '×'}</strong> {i.item_name}{i.variant_name ? ` (${i.variant_name})` : ''}</span><span className="print:hidden">{gbp(i.line_total_pence)}</span></div>
+                  {i.order_item_choices?.length ? <ChoiceList choices={i.order_item_choices} /> : null}
                   {i.order_item_extras?.length > 0 && <p className="text-ink/70">+ {i.order_item_extras.map((e) => `${e.name}${e.quantity > 1 ? ` ×${e.quantity}` : ''}`).join(', ')}</p>}
                   {i.special_instructions && <p className="font-semibold text-chilli">NOTE: {i.special_instructions}</p>}
                   <p className="text-xs text-amber-800">Allergens: {(i.menu_item_id && allergens[i.menu_item_id]?.join(', ')) || 'not recorded'}</p>
@@ -357,7 +358,7 @@ export function OrderDetail() {
             {o.order_notes && <p className="mt-3 rounded-lg bg-gold-300/30 p-3 font-semibold">Order note: {o.order_notes}</p>}
             <dl className="mt-4 space-y-1 border-t border-emerald-900/10 pt-3 text-sm">
               <div className="flex justify-between"><dt>Items</dt><dd>{gbp(o.items_subtotal_pence)}</dd></div>
-              {o.extras_total_pence > 0 && <div className="flex justify-between"><dt>Extras</dt><dd>{gbp(o.extras_total_pence)}</dd></div>}
+              {o.extras_total_pence > 0 && <div className="flex justify-between"><dt>Extras &amp; premium choices</dt><dd>{gbp(o.extras_total_pence)}</dd></div>}
               {o.discount_pence > 0 && <div className="flex justify-between"><dt>Discount {o.discount_code && `(${o.discount_code})`}</dt><dd>−{gbp(o.discount_pence)}</dd></div>}
               {o.fulfilment === 'delivery' && <div className="flex justify-between"><dt>Delivery</dt><dd>{gbp(o.delivery_fee_pence)}</dd></div>}
               <div className="flex justify-between text-lg font-semibold"><dt>Total</dt><dd>{gbp(o.total_pence)}</dd></div>
@@ -674,4 +675,12 @@ function QuoteBuilder({ o, busy, onSaved, onSend, toast, costing }: { o: FullOrd
       )}
     </div>
   )
+}
+
+/** Feast choices on an order line, grouped by course. */
+function ChoiceList({ choices }: { choices: { group_heading: string; option_name: string; quantity: number; premium_pence: number; sort_order: number }[] }) {
+  const groups = new Map<string, string[]>()
+  for (const c of [...choices].sort((a, b) => a.sort_order - b.sort_order))
+    groups.set(c.group_heading, [...(groups.get(c.group_heading) ?? []), `${c.option_name}${c.quantity > 1 ? ` ×${c.quantity}` : ''}${c.premium_pence ? ` (+${gbp(c.premium_pence)})` : ''}`])
+  return <ul className="mt-0.5 text-emerald-900/80">{[...groups].map(([h, v]) => <li key={h}><span className="text-ink/55">{h}:</span> {v.join(', ')}</li>)}</ul>
 }

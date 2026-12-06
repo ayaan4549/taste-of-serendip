@@ -11,7 +11,7 @@ import { OCCASION_LABEL, ORDER_TYPE_LABELS, STATUS_HELP, STATUS_LABELS, UNIT_LAB
 export interface OrderView {
   order_number: string; order_type: OrderType; status: OrderStatus; payment_status: string; is_test: boolean
   fulfilment: 'collection' | 'delivery'; scheduled_date: string; slot_start: string; slot_end: string; customer_first_name: string; address: string | null
-  items: { menu_item_id: string | null; variant_id: string | null; name: string; variant: string | null; unit: string | null; quantity: number; line_total_pence: number; special_instructions: string | null; extras: { name: string; quantity: number }[]; allergens: string[] }[]
+  items: { menu_item_id: string | null; variant_id: string | null; name: string; variant: string | null; unit: string | null; quantity: number; line_total_pence: number; special_instructions: string | null; extras: { name: string; quantity: number }[]; choices?: { group_id: string | null; option_id: string | null; group: string; name: string; quantity: number; premium_pence: number }[]; allergens: string[] }[]
   request: null | { occasion: string; occasion_other: string | null; guests: number | null; budget_pence: number | null; dietary: string | null; allergies: string | null; instructions: string | null; packaging: string | null; requested_items: { name: string; quantity: number; unit?: string; label?: string | null; notes?: string | null; custom?: boolean; unit_price_pence?: number | null }[]; estimated_total_pence: number | null; has_photo: boolean }
   quote: null | { lines: { description: string; quantity: number; unit: string | null; unit_price_pence: number }[]; notes: string | null; sent_at: string }
   subtotal_pence: number; delivery_fee_pence: number; discount_pence: number; total_pence: number; suggested_deposit_pence: number | null
@@ -80,14 +80,14 @@ export function OrderPanel({ o, access, onChange }: { o: OrderView; access: Acce
     let added = 0
     for (const i of o.items) {
       if (!i.menu_item_id || o.order_type === 'special' || o.order_type === 'event') continue
-      addLine({ menu_item_id: i.menu_item_id, name: i.name, image_url: null, variant_id: i.variant_id, variant_name: i.variant, unit_price_pence: Math.round(i.line_total_pence / i.quantity), extras: [], quantity: i.quantity, special_instructions: i.special_instructions ?? '' })
+      addLine({ menu_item_id: i.menu_item_id, name: i.name, image_url: null, variant_id: i.variant_id, variant_name: i.variant, unit_price_pence: Math.round(i.line_total_pence / i.quantity) - (i.choices ?? []).reduce((a, c) => a + c.premium_pence * c.quantity, 0), extras: [], choices: (i.choices ?? []).filter((c) => c.group_id && c.option_id).map((c) => ({ group_id: c.group_id!, option_id: c.option_id!, group_heading: c.group, option_name: c.name, premium_pence: c.premium_pence, quantity: c.quantity })), quantity: i.quantity, special_instructions: i.special_instructions ?? '' })
       added++
     }
     if (added) navigate('/order')
   }
 
-  const lines = special ? (o.quote ? o.quote.lines.map((l) => ({ name: l.description, qty: l.quantity, unit: l.unit, total: l.unit_price_pence * l.quantity, extras: '', note: null as string | null, allergens: [] as string[] })) : [])
-    : o.items.map((i) => ({ name: i.name + (i.variant ? ` (${i.variant})` : ''), qty: i.quantity, unit: i.unit, total: i.line_total_pence, extras: i.extras.map((e) => `${e.name}${e.quantity > 1 ? ` ×${e.quantity}` : ''}`).join(', '), note: i.special_instructions, allergens: i.allergens }))
+  const lines = special ? (o.quote ? o.quote.lines.map((l) => ({ name: l.description, qty: l.quantity, unit: l.unit, total: l.unit_price_pence * l.quantity, choices: '', extras: '', note: null as string | null, allergens: [] as string[] })) : [])
+    : o.items.map((i) => ({ name: i.name + (i.variant ? ` (${i.variant})` : ''), qty: i.quantity, unit: i.unit, total: i.line_total_pence, choices: (i.choices ?? []).map((c) => `${c.name}${c.quantity > 1 ? ` ×${c.quantity}` : ''}`).join(' · '), extras: i.extras.map((e) => `${e.name}${e.quantity > 1 ? ` ×${e.quantity}` : ''}`).join(', '), note: i.special_instructions, allergens: i.allergens }))
 
   return (
     <div className="space-y-6">
@@ -148,6 +148,7 @@ export function OrderPanel({ o, access, onChange }: { o: OrderView; access: Acce
             {lines.map((l, i) => (
               <li key={i} className="py-3">
                 <div className="flex justify-between gap-3"><span><strong>{l.qty}{l.unit ? ` ${UNIT_LABELS[l.unit] ?? l.unit}` : '×'}</strong> {l.name}</span><span>{gbp(l.total)}</span></div>
+                {l.choices && <p className="text-emerald-900/80">{l.choices}</p>}
                 {l.extras && <p className="text-ink/60">+ {l.extras}</p>}
                 {l.note && <p className="text-ink/60">“{l.note}”</p>}
                 {l.allergens.length > 0 && <p className="text-xs text-amber-800">Allergens: {l.allergens.join(', ')}</p>}

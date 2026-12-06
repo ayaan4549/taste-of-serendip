@@ -156,8 +156,13 @@ async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: 
     db.from("menu_items").select("id, name, base_price_pence, is_available, categories(is_active)").in("id", itemIds),
     db.from("item_variants").select("*").in("menu_item_id", itemIds),
     db.from("item_extras").select("*").in("menu_item_id", itemIds),
-    db.from("weekend_menus").select("menu_item_id, is_published, ordering_paused, delivery_fee_pence").in("menu_item_id", itemIds),
+    db.from("weekend_menus").select("menu_item_id, is_published, ordering_paused, delivery_fee_pence, pricing_mode").in("menu_item_id", itemIds),
   ]);
+  // This older checkout can't handle feast choices: those feasts must go through the order request flow.
+  const { data: choiceGroups, error: cgErr } = await db.from("feast_choice_groups").select("menu_item_id").in("menu_item_id", itemIds).eq("is_active", true);
+  if (cgErr) throw cgErr;
+  const needsChoices = new Set([...(choiceGroups ?? []).map((g: any) => g.menu_item_id), ...(wmenus ?? []).filter((w: any) => w.pricing_mode === "per_person").map((w: any) => w.menu_item_id)]);
+  if (needsChoices.size) throw new UserError("Please refresh the page: this feast now needs you to choose your dishes.", "REFRESH_REQUIRED");
 
   let itemsSubtotal = 0, extrasTotal = 0;
   const priced = lines.map((l) => {

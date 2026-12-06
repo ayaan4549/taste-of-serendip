@@ -35,6 +35,7 @@ export interface Variant {
   is_default: boolean
   is_available: boolean
   sort_order: number
+  serves?: number | null
 }
 
 export interface Extra {
@@ -138,6 +139,62 @@ export interface WeekendMenu {
   is_published: boolean
   ordering_paused: boolean
   sort_order?: number
+  pricing_mode?: FeastPricingMode
+  price_per_person_pence?: number | null
+  min_people?: number | null
+  max_people?: number | null
+  max_per_order?: number | null
+  halal_confirmed_at?: string | null
+  halal_confirmed_by?: string | null
+}
+
+// ---------- Weekend feast choices ----------
+export type FeastPricingMode = 'per_feast' | 'per_person'
+export type FeastOptionKind = 'base' | 'vegetarian' | 'vegan' | 'fish' | 'seafood' | 'poultry' | 'meat' | 'other'
+export const FEAST_KIND_LABEL: Record<FeastOptionKind, string> = {
+  base: 'Main / base', vegetarian: 'Vegetarian', vegan: 'Vegan', fish: 'Fish', seafood: 'Seafood', poultry: 'Poultry', meat: 'Meat', other: 'Other',
+}
+export const HALAL_KINDS: FeastOptionKind[] = ['meat', 'poultry']
+
+export interface FeastOption {
+  id: string
+  group_id: string
+  name: string
+  description: string | null
+  kind: FeastOptionKind
+  premium_pence: number
+  linked_menu_item_id: string | null
+  halal_verified: boolean
+  halal_note: string | null
+  is_available: boolean
+  daily_limit: number | null
+  sort_order: number
+}
+
+export interface FeastGroup {
+  id: string
+  menu_item_id: string
+  heading: string
+  help_text: string | null
+  min_choices: number
+  max_choices: number
+  allow_repeats: boolean
+  variant_ids: string[] | null
+  sort_order: number
+  is_active: boolean
+  feast_choice_options: FeastOption[]
+}
+
+/** Customer-facing feast set-up for one published set menu. */
+export interface FeastConfig {
+  menu_item_id: string
+  pricing_mode: FeastPricingMode
+  price_per_person_pence: number | null
+  min_people: number | null
+  max_people: number | null
+  max_per_order: number | null
+  halal_confirmed: boolean
+  groups: FeastGroup[]
 }
 
 /** One row per published set menu and date it can be served (from weekend_menu_status). */

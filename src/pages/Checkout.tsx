@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, FlaskConical, MapPin, Send, Store, Truck } from 'lucide-react'
-import { useCart, toServerItems, lineTotal } from '@/store/cart'
+import { useCart, toServerItems, lineTotal, choicesText } from '@/store/cart'
 import { callFunction, ApiError } from '@/lib/supabase'
 import { formatDate, gbp } from '@/lib/format'
 import { useMenu, useSettings } from '@/lib/data'
@@ -266,7 +266,8 @@ export default function Checkout() {
                 return (
                   <li key={l.key} className="py-3">
                     <div className="flex justify-between gap-3"><span><strong>{l.quantity}×</strong> {l.name}{l.variant_name ? ` (${l.variant_name})` : ''}</span><span>{gbp(lineTotal(l))}</span></div>
-                    {l.extras.length > 0 && <p className="text-ink/60">+ {l.extras.map((e) => `${e.name}${e.quantity > 1 ? ` ×${e.quantity}` : ''}`).join(', ')}</p>}
+                    {l.choices?.length ? <p className="text-emerald-900/80">{choicesText(l.choices)}</p> : null}
+                      {l.extras.length > 0 && <p className="text-ink/60">+ {l.extras.map((e) => `${e.name}${e.quantity > 1 ? ` ×${e.quantity}` : ''}`).join(', ')}</p>}
                     <p className="text-xs text-amber-800">Allergens: {m?.allergens_verified ? (allergens || 'none of the 14 major allergens') : 'being confirmed, please contact us'}</p>
                   </li>
                 )

@@ -168,6 +168,45 @@ async function availableSlots(db: SupabaseClient, s: any, fulfilment: Fulfilment
   return days;
 }
 
+const PORK = /\b(pork|pig|bacon|ham|hams|lard|gammon|prosciutto|pancetta|chorizo|salami|pepperoni|porchetta|crackling)\b/i;
+
+/** Checks a feast's choices against that feast's own rules and returns the order snapshot. */
+function feastChoices(item: any, variant: any, groups: any[], raw: any) {
+  const list: any[] = Array.isArray(raw) ? raw : [];
+  if (list.length > 60) throw new UserError(`Too many choices for ${item.name}.`);
+  const applies = groups.filter((g) => !g.variant_ids || !g.variant_ids.length || (variant && g.variant_ids.includes(variant.id)))
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const picks = new Map<string, number>();
+  for (const c of list) {
+    if (!UUID.test(String(c?.option_id))) throw new UserError(`Invalid choice for ${item.name}.`);
+    const q = Math.floor(Number(c.quantity ?? 1));
+    if (!(q >= 1 && q <= 20)) throw new UserError(`Invalid choice quantity for ${item.name}.`);
+    picks.set(c.option_id, (picks.get(c.option_id) ?? 0) + q);
+  }
+  const out: any[] = [];
+  const used = new Set<string>();
+  for (const g of applies) {
+    let n = 0;
+    for (const o of (g.feast_choice_options ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order)) {
+      const q = picks.get(o.id);
+      if (!q) continue;
+      used.add(o.id);
+      if (!o.is_available) throw new UserError(`${o.name} is sold out for ${item.name}. Please choose another option.`, "CHOICE_UNAVAILABLE");
+      if (["meat", "poultry"].includes(o.kind) && !o.halal_verified) throw new UserError(`${o.name} can't be ordered yet. Please choose another option.`, "CHOICE_UNAVAILABLE");
+      if (PORK.test(`${o.name} ${o.description ?? ""}`)) throw new UserError(`${o.name} can't be ordered.`, "CHOICE_UNAVAILABLE");
+      if (q > 1 && !g.allow_repeats) throw new UserError(`"${g.heading}": each option can only be chosen once.`, "CHOICE_RULES");
+      n += q;
+      out.push({ group_id: g.id, option_id: o.id, group_heading: g.heading, option_name: o.name, kind: o.kind, premium_pence: o.premium_pence ?? 0, quantity: q, sort_order: out.length, _daily_limit: o.daily_limit });
+    }
+    if (n < g.min_choices || n > g.max_choices) {
+      const need = g.min_choices === g.max_choices ? `exactly ${g.max_choices}` : `${g.min_choices} to ${g.max_choices}`;
+      throw new UserError(`${item.name}: please choose ${need} for "${g.heading}".`, "CHOICE_RULES");
+    }
+  }
+  for (const id of picks.keys()) if (!used.has(id)) throw new UserError(`One of your choices for ${item.name} is no longer offered. Please choose again.`, "CHOICE_UNAVAILABLE");
+  return out;
+}
+
 async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: boolean) {
   const lines: any[] = Array.isArray(body.items) ? body.items : [];
   const fulfilment: Fulfilment = body.fulfilment === "delivery" ? "delivery" : "collection";
@@ -175,12 +214,14 @@ async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: 
   if (lines.length > 50) throw new UserError("Too many items in one order.");
   const itemIds = [...new Set(lines.map((l) => l.menu_item_id))];
   if (!itemIds.every((id) => UUID.test(String(id)))) throw new UserError("Invalid item in basket.");
-  const [{ data: items }, { data: variants }, { data: extras }, { data: wmenus }] = await Promise.all([
+  const [{ data: items }, { data: variants }, { data: extras }, { data: wmenus }, { data: fgroups, error: fgErr }] = await Promise.all([
     db.from("menu_items").select("id, name, base_price_pence, is_available, max_qty_per_order, deposit_percent, deposit_fixed_pence, categories(is_active)").in("id", itemIds),
     db.from("item_variants").select("*").in("menu_item_id", itemIds),
     db.from("item_extras").select("*").in("menu_item_id", itemIds),
-    db.from("weekend_menus").select("menu_item_id, is_published, delivery_fee_pence").in("menu_item_id", itemIds),
+    db.from("weekend_menus").select("*").in("menu_item_id", itemIds),
+    db.from("feast_choice_groups").select("*, feast_choice_options(*)").in("menu_item_id", itemIds).eq("is_active", true),
   ]);
+  if (fgErr) throw fgErr; // never price a feast without its rules
   const perItemQty = new Map<string, number>();
   let itemsSubtotal = 0, extrasTotal = 0;
   const priced = lines.map((l) => {
@@ -190,9 +231,16 @@ async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: 
       throw new UserError(`${item?.name ?? "An item"} is no longer available. Please remove it from your basket.`, "ITEM_UNAVAILABLE");
     const qty = Math.floor(Number(l.quantity));
     if (!(qty >= 1 && qty <= 50)) throw new UserError(`Invalid quantity for ${item.name}.`);
-    perItemQty.set(item.id, (perItemQty.get(item.id) ?? 0) + qty);
+    const perPerson = wm?.pricing_mode === "per_person";
+    if (perPerson) {
+      if (wm.min_people && qty < wm.min_people) throw new UserError(`${item.name} is for a minimum of ${wm.min_people} people.`, "FEAST_PEOPLE");
+      if (wm.max_people && qty > wm.max_people) throw new UserError(`${item.name} is for up to ${wm.max_people} people per order.`, "FEAST_PEOPLE");
+    }
+    perItemQty.set(item.id, (perItemQty.get(item.id) ?? 0) + (perPerson ? 1 : qty));
     if (item.max_qty_per_order && perItemQty.get(item.id)! > item.max_qty_per_order)
       throw new UserError(`You can order up to ${item.max_qty_per_order} of ${item.name} per order. For larger quantities, please use Event Catering.`, "MAX_QTY");
+    if (wm?.max_per_order && perItemQty.get(item.id)! > wm.max_per_order)
+      throw new UserError(`You can order up to ${wm.max_per_order} of ${item.name} per order.`, "MAX_QTY");
     const itemVariants = (variants ?? []).filter((v: any) => v.menu_item_id === item.id && v.is_available);
     let unit: number | null = item.base_price_pence;
     let variant: any = null;
@@ -201,7 +249,10 @@ async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: 
       if (!variant) throw new UserError(`Please choose an option for ${item.name}.`, "VARIANT_REQUIRED");
       unit = variant.price_pence ?? item.base_price_pence;
     }
+    if (perPerson) unit = wm.price_per_person_pence ?? null;
     if (unit === null || unit === undefined) throw new UserError(`${item.name} can't be ordered yet: its price hasn't been confirmed.`, "PRICE_TBC");
+    const choices = feastChoices(item, variant, (fgroups ?? []).filter((g: any) => g.menu_item_id === item.id), l.choices);
+    const premiumPerUnit = choices.reduce((a, c) => a + c.premium_pence * c.quantity, 0);
     let extrasPerUnit = 0;
     const chosenExtras = (l.extras ?? []).map((e: any) => {
       const ex = (extras ?? []).find((x: any) => x.id === e.extra_id && x.menu_item_id === item.id);
@@ -212,12 +263,15 @@ async function priceCart(db: SupabaseClient, s: any, body: any, strictDiscount: 
       extrasPerUnit += ex.price_pence * eq;
       return { extra_id: ex.id, name: ex.name, unit_price_pence: ex.price_pence, quantity: eq };
     });
+    // Premium choice charges are carried with the extras so existing totals, reports and refunds keep working.
+    extrasPerUnit += premiumPerUnit;
     itemsSubtotal += unit * qty;
     extrasTotal += extrasPerUnit * qty;
     return {
-      menu_item_id: item.id, variant_id: variant?.id ?? null, item_name: item.name, variant_name: variant?.name ?? null,
+      menu_item_id: item.id, variant_id: variant?.id ?? null, item_name: item.name,
+      variant_name: perPerson ? `${qty} ${qty === 1 ? "person" : "people"}${variant ? ` · ${variant.name}` : ""}` : variant?.name ?? null,
       unit_price_pence: unit, quantity: qty, extras_per_unit_pence: extrasPerUnit, line_total_pence: (unit + extrasPerUnit) * qty,
-      special_instructions: clip(l.special_instructions, 300), extras: chosenExtras,
+      special_instructions: clip(l.special_instructions, 300), extras: chosenExtras, choices,
       _deposit: { deposit_percent: item.deposit_percent, deposit_fixed_pence: item.deposit_fixed_pence },
     };
   });
@@ -331,12 +385,31 @@ async function createMenuRequest(db: SupabaseClient, s: any, body: any, req: Req
   }
   try {
     for (const l of quote.lines) {
-      const { extras, _deposit, ...line } = l as any;
+      const { extras, choices, _deposit, ...line } = l as any;
       const { data: oi, error: e1 } = await db.from("order_items").insert({ ...line, order_id: order.id }).select("id").single();
       if (e1) throw e1;
       if (extras.length) {
         const { error: e2 } = await db.from("order_item_extras").insert(extras.map((e: any) => ({ ...e, order_item_id: oi.id })));
         if (e2) throw e2;
+      }
+      if (choices?.length) {
+        const { error: e3 } = await db.from("order_item_choices").insert(choices.map(({ _daily_limit, ...c }: any) => ({ ...c, order_item_id: oi.id })));
+        if (e3) throw e3;
+      }
+    }
+    // Daily limits on individual feast options (counted in portions for the chosen date)
+    const limited = new Map<string, { name: string; limit: number }>();
+    for (const l of quote.lines as any[]) for (const c of l.choices ?? []) if (c._daily_limit) limited.set(c.option_id, { name: c.option_name, limit: c._daily_limit });
+    if (limited.size && day) {
+      const { data: used } = await db.from("order_item_choices")
+        .select("option_id, quantity, order_items!inner(quantity, orders!inner(scheduled_date, status, payment_status))")
+        .in("option_id", [...limited.keys()]).eq("order_items.orders.scheduled_date", day.date);
+      for (const [id, info] of limited) {
+        const total = (used ?? []).filter((r: any) => r.option_id === id
+          && !["cancelled", "refunded", "declined", "refund_pending"].includes(r.order_items?.orders?.status)
+          && !["failed", "expired"].includes(r.order_items?.orders?.payment_status))
+          .reduce((a: number, r: any) => a + r.quantity * (r.order_items?.quantity ?? 1), 0);
+        if (total > info.limit) throw new UserError(`Sorry, ${info.name} has sold out for that date. Please choose another option or date.`, "CHOICE_SOLD_OUT");
       }
     }
     if (rules.menus.length) {

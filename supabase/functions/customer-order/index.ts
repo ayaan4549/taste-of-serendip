@@ -37,7 +37,7 @@ const stripeReady = (s: any) => !!s?.online_payments_enabled && !!Deno.env.get("
 
 async function view(db: SupabaseClient, o: any) {
   const [{ data: items }, { data: details }, { data: quote }, { data: msgs }, { data: history }, { data: pays }, { data: s }] = await Promise.all([
-    db.from("order_items").select("*, order_item_extras(name, quantity)").eq("order_id", o.id),
+    db.from("order_items").select("*, order_item_extras(name, quantity), order_item_choices(group_id, option_id, group_heading, option_name, quantity, premium_pence, sort_order)").eq("order_id", o.id),
     db.from("special_order_details").select("*").eq("order_id", o.id).maybeSingle(),
     db.from("quote_lines").select("description, quantity, unit, unit_price_pence, sort_order").eq("order_id", o.id).order("sort_order"),
     db.from("order_messages").select("direction, kind, subject, body, created_at").eq("order_id", o.id).neq("direction", "internal").order("created_at"),
@@ -58,6 +58,7 @@ async function view(db: SupabaseClient, o: any) {
       menu_item_id: i.menu_item_id, variant_id: i.variant_id, name: i.item_name, variant: i.variant_name, unit: i.unit, quantity: i.quantity,
       line_total_pence: i.line_total_pence, special_instructions: i.special_instructions,
       extras: (i.order_item_extras ?? []).map((e: any) => ({ name: e.name, quantity: e.quantity })),
+      choices: (i.order_item_choices ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order).map((c: any) => ({ group_id: c.group_id, option_id: c.option_id, group: c.group_heading, name: c.option_name, quantity: c.quantity, premium_pence: c.premium_pence })),
       allergens: (allergens ?? []).filter((a: any) => a.menu_item_id === i.menu_item_id).map((a: any) => (a.presence === "may_contain" ? `May contain ${a.allergens.name}` : a.allergens.name)),
     })) : [],
     request: details ? {

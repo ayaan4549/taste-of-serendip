@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Plus, Share2, AlertTriangle, Flame, CalendarDays, Check } from 'lucide-react'
 import { daysLabel, type MenuItem } from '@/lib/types'
-import { fromPrice, isOrderable, setMenuAvailability, useWeekendDates } from '@/lib/data'
+import { fromPrice, setMenuAvailability, useFeastConfigs, useWeekendDates } from '@/lib/data'
 import { priceLabel } from '@/lib/format'
 import { DishPlaceholder } from './Logo'
 import { DishOptionsModal } from './DishOptionsModal'
+import { HalalBadge } from './FeastChoices'
 
 export function AllergenList({ item, compact = false }: { item: MenuItem; compact?: boolean }) {
   if (!item.allergens_verified) {
@@ -84,9 +85,12 @@ export function DishCard({ item, orderingOpen }: { item: MenuItem; orderingOpen:
   const [open, setOpen] = useState(false)
   const { data: weekend } = useWeekendDates()
   const setMenu = setMenuAvailability(item, weekend)
-  const price = fromPrice(item)
-  const orderable = orderingOpen && isOrderable(item) && !setMenu.soldOut
-  const hasOptions = item.item_variants.some((v) => v.is_available) || item.item_extras.some((e) => e.is_available)
+  const { data: feasts } = useFeastConfigs()
+  const feast = feasts?.[item.id]
+  const perPerson = feast?.pricing_mode === 'per_person'
+  const price = perPerson ? feast?.price_per_person_pence ?? null : fromPrice(item)
+  const orderable = orderingOpen && item.is_available && price !== null && !setMenu.soldOut
+  const hasOptions = item.item_variants.some((v) => v.is_available) || item.item_extras.some((e) => e.is_available) || !!feast?.groups.length
 
   async function share() {
     const url = `${window.location.origin}/menu#${item.slug}`
@@ -110,18 +114,18 @@ export function DishCard({ item, orderingOpen }: { item: MenuItem; orderingOpen:
         <div className="flex items-start justify-between gap-3">
           <h3 className="font-display text-xl font-semibold leading-tight text-emerald-900">{item.name}</h3>
           <p className={`shrink-0 text-right font-semibold ${price === null ? 'text-xs italic text-ink/50' : 'text-emerald-800'}`}>
-            {price !== null && item.item_variants.length > 1 ? 'from ' : ''}{priceLabel(price)}
+            {price !== null && !perPerson && item.item_variants.length > 1 ? 'from ' : ''}{priceLabel(price)}{price !== null && perPerson ? <span className="block text-xs font-normal text-ink/55">per person</span> : null}
           </p>
         </div>
         <p className="mt-1.5 text-sm leading-relaxed text-ink/70">{item.description || <span className="italic text-ink/45">Description coming soon.</span>}</p>
         <IncludesList item={item} compact />
         <SetMenuStatus item={item} />
-        <div className="mt-3 flex flex-wrap gap-1.5"><DaysBadge item={item} /><DietaryChips item={item} /></div>
+        <div className="mt-3 flex flex-wrap gap-1.5"><DaysBadge item={item} /><DietaryChips item={item} />{feast?.halal_confirmed && <HalalBadge />}</div>
         <div className="mt-3 border-t border-emerald-900/10 pt-3"><AllergenList item={item} compact /></div>
         <div className="mt-auto pt-4">
           <button disabled={!orderable} onClick={() => setOpen(true)} className="btn-primary w-full">
             <Plus className="h-4 w-4" />
-            {!orderingOpen ? 'Ordering opens soon' : !item.is_available ? 'Unavailable' : setMenu.soldOut ? 'Not available' : price === null ? 'Coming soon' : hasOptions ? 'Choose options' : 'Add to Basket'}
+            {!orderingOpen ? 'Ordering opens soon' : !item.is_available ? 'Unavailable' : setMenu.soldOut ? 'Not available' : price === null ? 'Coming soon' : feast?.groups.length ? 'Choose your dishes' : hasOptions ? 'Choose options' : 'Add to Basket'}
           </button>
         </div>
       </div>

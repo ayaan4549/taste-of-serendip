@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
-import type { Allergen, Category, MenuItem, OpeningHour, Settings, WeekendDate } from './types'
+import type { Allergen, Category, FeastConfig, FeastGroup, MenuItem, OpeningHour, Settings, WeekendDate } from './types'
 
 // Small in-memory cache so public data loads once per visit.
 const cache = new Map<string, unknown>()
@@ -125,6 +125,28 @@ export function useWeekendDates() {
       dates: (d.data ?? []) as WeekendDate[],
       sides: Object.fromEntries((m.data ?? []).map((r) => [r.menu_item_id as string, (r.sides ?? []) as string[]])),
     }
+  })
+}
+
+/** Choice groups and pricing for published weekend feasts. Fails soft: no choices if unavailable. */
+export function useFeastConfigs() {
+  return useCached<Record<string, FeastConfig>>('feast', async () => {
+    const [w, g] = await Promise.all([
+      supabase.from('weekend_menus').select('menu_item_id, pricing_mode, price_per_person_pence, min_people, max_people, max_per_order, halal_confirmed_at').eq('is_published', true),
+      supabase.from('feast_choice_groups').select('*, feast_choice_options(*)').eq('is_active', true).order('sort_order'),
+    ])
+    if (w.error || g.error) return {}
+    const groups = (g.data ?? []) as FeastGroup[]
+    return Object.fromEntries((w.data ?? []).map((r) => [r.menu_item_id as string, {
+      menu_item_id: r.menu_item_id as string,
+      pricing_mode: (r.pricing_mode ?? 'per_feast') as FeastConfig['pricing_mode'],
+      price_per_person_pence: (r.price_per_person_pence ?? null) as number | null,
+      min_people: (r.min_people ?? null) as number | null,
+      max_people: (r.max_people ?? null) as number | null,
+      max_per_order: (r.max_per_order ?? null) as number | null,
+      halal_confirmed: !!r.halal_confirmed_at,
+      groups: groups.filter((x) => x.menu_item_id === r.menu_item_id),
+    } satisfies FeastConfig]))
   })
 }
 

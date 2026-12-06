@@ -13,7 +13,7 @@ Deno.serve(async (req) => {
     if (!/^TOS-\d{6}-\d+$/.test(num)) return json({ error: NOT_FOUND }, 404);
     const db = adminClient();
     const { data: o } = await db.from("orders")
-      .select("*, order_items(*, order_item_extras(*)), order_status_history(status, created_at)")
+      .select("*, order_items(*, order_item_extras(*), order_item_choices(*)), order_status_history(status, created_at)")
       .eq("order_number", num).maybeSingle();
     if (!o) return json({ error: NOT_FOUND }, 404);
 
@@ -42,6 +42,7 @@ Deno.serve(async (req) => {
         name: i.item_name, variant: i.variant_name, quantity: i.quantity, line_total_pence: i.line_total_pence,
         special_instructions: i.special_instructions,
         extras: i.order_item_extras.map((e: any) => ({ name: e.name, quantity: e.quantity })),
+        choices: (i.order_item_choices ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order).map((c: any) => ({ group: c.group_heading, name: c.option_name, quantity: c.quantity })),
         allergens: (allergens ?? []).filter((a: any) => a.menu_item_id === i.menu_item_id)
           .map((a: any) => (a.presence === "may_contain" ? `May contain ${a.allergens.name}` : a.allergens.name)),
       })),

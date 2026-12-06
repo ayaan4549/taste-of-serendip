@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react'
-import { useCart, lineTotal, cartSubtotal } from '@/store/cart'
+import { useCart, lineTotal, cartSubtotal, choicesText } from '@/store/cart'
 import { gbp } from '@/lib/format'
 
 export function CartDrawer() {
@@ -41,6 +41,7 @@ export function CartDrawer() {
                     <div className="min-w-0">
                       <p className="font-semibold text-emerald-900">{l.name}</p>
                       {l.variant_name && <p className="text-sm text-ink/60">{l.variant_name}</p>}
+                      {l.choices?.length ? <p className="text-sm text-emerald-900/80">{choicesText(l.choices)}</p> : null}
                       {l.extras.length > 0 && <p className="text-sm text-ink/60">+ {l.extras.map((e) => `${e.name}${e.quantity > 1 ? ` ×${e.quantity}` : ''}`).join(', ')}</p>}
                       {l.special_instructions && <p className="text-sm italic text-ink/55">“{l.special_instructions}”</p>}
                     </div>
@@ -49,7 +50,7 @@ export function CartDrawer() {
                   <div className="mt-2 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <button onClick={() => setQuantity(l.key, l.quantity - 1)} className="flex h-8 w-8 items-center justify-center rounded-full border border-emerald-900/20" aria-label={`Decrease ${l.name}`}><Minus className="h-3.5 w-3.5" /></button>
-                      <span className="w-6 text-center text-sm font-semibold">{l.quantity}</span>
+                      <span className="min-w-6 text-center text-sm font-semibold">{l.quantity}{l.quantity_unit === 'people' ? <span className="block text-[10px] font-normal text-ink/55">people</span> : null}</span>
                       <button onClick={() => setQuantity(l.key, l.quantity + 1)} className="flex h-8 w-8 items-center justify-center rounded-full border border-emerald-900/20" aria-label={`Increase ${l.name}`}><Plus className="h-3.5 w-3.5" /></button>
                     </div>
                     <button onClick={() => remove(l.key)} className="flex items-center gap-1 text-sm text-ink/55 hover:text-chilli"><Trash2 className="h-4 w-4" /> Remove</button>

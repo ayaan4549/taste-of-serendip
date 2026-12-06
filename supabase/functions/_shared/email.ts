@@ -12,7 +12,7 @@ export async function sendOrderConfirmation(db: SupabaseClient, orderId: string,
     console.log("Email not configured (RESEND_API_KEY / EMAIL_FROM missing) – skipping confirmation email");
     return false;
   }
-  const { data: o } = await db.from("orders").select("*, order_items(*, order_item_extras(*))").eq("id", orderId).single();
+  const { data: o } = await db.from("orders").select("*, order_items(*, order_item_extras(*), order_item_choices(*))").eq("id", orderId).single();
   if (!o || o.confirmation_email_sent_at) return false;
   const { data: settings } = await db.from("restaurant_settings").select("*").eq("id", 1).single();
 
@@ -25,8 +25,11 @@ export async function sendOrderConfirmation(db: SupabaseClient, orderId: string,
   const rows = o.order_items.map((i: any) => {
     const extras = i.order_item_extras.map((e: any) => `${esc(e.name)}${e.quantity > 1 ? ` ×${e.quantity}` : ""}`).join(", ");
     const allergens = i.menu_item_id ? allergensFor(i.menu_item_id) : "";
+    const choices = (i.order_item_choices ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order)
+      .map((c: any) => `${esc(c.option_name)}${c.quantity > 1 ? ` ×${c.quantity}` : ""}`).join(" · ");
     return `<tr><td style="padding:8px 0;border-bottom:1px solid #eee">
       <strong>${i.quantity} × ${esc(i.item_name)}</strong>${i.variant_name ? ` (${esc(i.variant_name)})` : ""}
+      ${choices ? `<br><span style="color:#1f4d3a">${choices}</span>` : ""}
       ${extras ? `<br><span style="color:#555">+ ${extras}</span>` : ""}
       ${i.special_instructions ? `<br><em style="color:#555">“${esc(i.special_instructions)}”</em>` : ""}
       <br><span style="color:#8a6d1f;font-size:13px">Allergens: ${allergens ? esc(allergens) : "please ask us"}</span>
