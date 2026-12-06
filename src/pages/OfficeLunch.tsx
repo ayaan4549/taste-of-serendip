@@ -103,10 +103,10 @@ function OfficeLunchMenu({ days, preview, settings }: { days: PublicDay[]; previ
             {settings.delivery && <button onClick={() => basket.setFulfilment('delivery')} className={`chip px-3 py-1.5 text-sm ${basket.fulfilment === 'delivery' ? 'bg-emerald-800 text-cream-50' : 'bg-white ring-1 ring-emerald-900/15'}`}><Truck className="mr-1 h-4 w-4" />Delivery · pay on delivery</button>}
             {settings.collection && <button onClick={() => basket.setFulfilment('collection')} className={`chip px-3 py-1.5 text-sm ${basket.fulfilment === 'collection' ? 'bg-emerald-800 text-cream-50' : 'bg-white ring-1 ring-emerald-900/15'}`}><Store className="mr-1 h-4 w-4" />Collection · pay on collection</button>}
             {meals > 0 && <button onClick={basket.clear} className="btn-ghost text-sm">Empty basket</button>}
-            <button disabled className="btn-primary" title="Office Lunch checkout opens after the approved checkout and go-live steps">{settings.ordering_enabled ? 'Checkout' : 'Ordering opens soon'}</button>
+            {meals > 0 ? <Link to="/office-lunch/checkout" className="btn-primary">{settings.ordering_enabled ? 'Checkout' : 'Review basket'}</Link> : <button disabled className="btn-primary">Checkout</button>}
           </div>
           {basket.fulfilment === 'collection' && settings.collection_address && <p className="w-full text-xs text-ink/60">Collect from {settings.collection_address}{settings.collection_instructions ? ` · ${settings.collection_instructions}` : ''}</p>}
-          {admin && preview && <p className="w-full text-xs text-ink/50"><Info className="mr-1 inline h-3 w-3" />Checkout isn't built yet (steps 3c and 3d). <Link to="/admin/office-lunch" className="underline">Office Lunch admin</Link></p>}
+          {admin && preview && <p className="w-full text-xs text-ink/50"><Info className="mr-1 inline h-3 w-3" />Ordering is switched off; checkout shows the order but can't place it. <Link to="/admin/office-lunch" className="underline">Office Lunch admin</Link></p>}
         </div>
       </aside>
     </div>

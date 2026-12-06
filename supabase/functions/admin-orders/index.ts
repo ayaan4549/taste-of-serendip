@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { adminClient, corsHeaders, json, UserError } from "../_shared/common.ts";
 import { afterPayment, KITCHEN_FLOW, OPEN_REQUEST, pct, STRIPE_MIN_PENCE, suggestedDeposit } from "../_shared/money.ts";
 import { logMessage, orderLink, render, sendMessage } from "../_shared/messages.ts";
+import { olCompletionBlocked, olPaymentBlocked } from "../_shared/officeLunch.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STAFF_ACTIONS = new Set(["set_status", "add_note", "photo_url", "get_link", "preview_message"]);
@@ -180,6 +181,8 @@ Deno.serve(async (req) => {
 
       // ---------------- payments ----------------
       case "record_payment": {
+        const olBlock = olPaymentBlocked(o); // Office Lunch test orders only
+        if (olBlock) throw new UserError(olBlock, "TEST_ORDER");
         const amount = Math.round(Number(body.amount_pence));
         const method = String(body.method ?? "");
         const kind = ["deposit", "balance", "other"].includes(body.kind) ? body.kind : "other";
@@ -270,6 +273,8 @@ Deno.serve(async (req) => {
       case "set_status": {
         const to = String(body.status ?? "");
         if (!(KITCHEN_FLOW[o.status] ?? []).includes(to)) throw new UserError(`An order that is "${o.status.replace(/_/g, " ")}" can't move to "${to.replace(/_/g, " ")}".`, "BAD_TRANSITION");
+        const olUnpaid = olCompletionBlocked(o, to); // Office Lunch only (D18)
+        if (olUnpaid) throw new UserError(olUnpaid, "PAYMENT_OUTSTANDING");
         if (to === "out_for_delivery" && o.fulfilment !== "delivery") throw new UserError("This is a collection order.", "BAD_TRANSITION");
         if (to === "ready_for_collection" && o.fulfilment !== "collection") throw new UserError("This is a delivery order.", "BAD_TRANSITION");
         const updated = await apply(db, o, { status: to }, who, "set_status", body.note ? String(body.note).slice(0, 300) : null);

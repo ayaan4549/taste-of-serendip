@@ -6,8 +6,8 @@ export type OrderStatus =
 export type PaymentStatus =
   | 'awaiting_payment' | 'paid' | 'pay_on_collection' | 'failed' | 'expired' | 'refunded' | 'partially_refunded' | 'unpaid' | 'deposit_paid'
 
-export type OrderType = 'menu' | 'weekend' | 'special' | 'event'
-export const ORDER_TYPE_LABELS: Record<OrderType, string> = { menu: 'Menu', weekend: 'Weekend Special', special: 'Special Order', event: 'Event Catering' }
+export type OrderType = 'menu' | 'weekend' | 'special' | 'event' | 'office_lunch'
+export const ORDER_TYPE_LABELS: Record<OrderType, string> = { menu: 'Menu', weekend: 'Weekend Special', special: 'Special Order', event: 'Event Catering', office_lunch: 'Office Lunch' }
 export const OCCASIONS: { value: string; label: string }[] = [
   { value: 'birthday', label: 'Birthday' }, { value: 'family_gathering', label: 'Family gathering' }, { value: 'wedding', label: 'Wedding or celebration' },
   { value: 'office', label: 'Office lunch or event' }, { value: 'religious_cultural', label: 'Religious or cultural occasion' },

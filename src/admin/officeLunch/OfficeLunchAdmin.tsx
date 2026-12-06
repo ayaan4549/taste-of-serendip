@@ -13,6 +13,10 @@ const Availability = lazy(() => import('./Availability'))
 const RotationSettings = lazy(() => import('./Settings').then((m) => ({ default: m.RotationSettings })))
 const DeliverySettings = lazy(() => import('./Settings').then((m) => ({ default: m.DeliverySettings })))
 const CollectionSettings = lazy(() => import('./Settings').then((m) => ({ default: m.CollectionSettings })))
+const DailyOrders = lazy(() => import('./Reports').then((m) => ({ default: m.DailyOrders })))
+const KitchenSheet = lazy(() => import('./Reports').then((m) => ({ default: m.KitchenSheet })))
+const PackingLabels = lazy(() => import('./Reports').then((m) => ({ default: m.PackingLabels })))
+const OfficeLunchSales = lazy(() => import('./Reports').then((m) => ({ default: m.OfficeLunchSales })))
 
 interface Ctx { data: AdminData; reload: () => Promise<void> }
 const OlContext = createContext<Ctx | null>(null)
@@ -30,7 +34,10 @@ const TABS = [
   { to: '/admin/office-lunch/delivery', label: 'Delivery' },
   { to: '/admin/office-lunch/collection', label: 'Collection' },
   { to: '/admin/office-lunch/settings', label: 'Rotation Settings' },
-  { to: '/admin/office-lunch/orders', label: 'Orders, Kitchen & Sales' },
+  { to: '/admin/office-lunch/orders', label: 'Daily Orders' },
+  { to: '/admin/office-lunch/kitchen', label: 'Kitchen Sheet' },
+  { to: '/admin/office-lunch/labels', label: 'Labels' },
+  { to: '/admin/office-lunch/sales', label: 'Sales' },
 ]
 
 export function OlSubNav() {
@@ -92,7 +99,10 @@ export default function OfficeLunchAdmin() {
                 <Route path="delivery" element={<DeliverySettings />} />
                 <Route path="collection" element={<CollectionSettings />} />
                 <Route path="settings" element={<RotationSettings />} />
-                <Route path="orders" element={<LaterStage />} />
+                <Route path="orders" element={<DailyOrders />} />
+                <Route path="kitchen" element={<KitchenSheet />} />
+                <Route path="labels" element={<PackingLabels />} />
+                <Route path="sales" element={<OfficeLunchSales />} />
               </Routes>
             </Section>
           </OlContext.Provider>
@@ -139,13 +149,4 @@ function Overview() {
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return <div className="card p-4"><p className="text-sm text-ink/60">{label}</p><p className="font-display text-2xl font-semibold text-emerald-900">{value}</p>{hint && <p className="mt-1 text-xs text-ink/50">{hint}</p>}</div>
-}
-
-function LaterStage() {
-  return (
-    <div className="card space-y-2 p-5 text-sm">
-      <p className="font-display text-xl font-semibold text-emerald-900">Orders, Kitchen Report and Sales</p>
-      <p>Daily Orders, the Kitchen Preparation Report (with portions, payment due and a separate TEST view), packing labels and Office Lunch Sales are built in step 3e, after the checkout (step 3d). There are no Office Lunch orders yet, and none can be placed while ordering is locked.</p>
-    </div>
-  )
 }

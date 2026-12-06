@@ -1,4 +1,4 @@
-// office-lunch server function — identity and test-order authorisation (DRAFT for review, not deployed).
+// office-lunch server function — identity and test-order authorisation. Not deployed until approved (step 3d).
 // Everything here runs on the server. Nothing the browser sends can choose the account (user_id) or make
 // itself an administrator: both come only from a session token verified by Supabase Auth.
 

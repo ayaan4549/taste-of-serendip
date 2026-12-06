@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { addDays } from './logic'
+import type { ReportOrder, SalesOrder } from './reports'
+import { callFunction } from '@/lib/supabase'
 import type {
   OlDateMealStatus, OlDateOverride, OlDayDish, OlDayMeal, OlMealType, OlPostcode, OlSettings, OlTemplate, OlWindow, OlZone, PublicMenu, PublicSettings,
 } from './types'
@@ -15,8 +17,8 @@ export class NotInstalledError extends Error {
 /** PostgREST / Postgres codes meaning "that table or function doesn't exist". */
 export function isNotInstalled(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false
-  return ['42P01', '42883', 'PGRST202', 'PGRST205', 'PGRST106'].includes(error.code ?? '')
-    || /could not find the (table|function)|does not exist|schema cache/i.test(error.message ?? '')
+  return ['42P01', '42883', 'PGRST200', 'PGRST202', 'PGRST205', 'PGRST106'].includes(error.code ?? '')
+    || /could not find the (table|function)|could not find a relationship|does not exist|schema cache/i.test(error.message ?? '')
 }
 
 function check<T>(res: { data: T | null; error: { code?: string; message: string } | null }): T {
@@ -139,3 +141,28 @@ export function useOlLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   useEffect(() => { void reload() }, [reload])
   return { data, error, notInstalled, loading, reload, setData }
 }
+
+// ---------- Orders and reports (staff) ----------
+const ORDER_COLS = `id, order_number, status, payment_status, is_test, fulfilment, scheduled_date, slot_start, slot_end, customer_name, customer_phone, customer_email,
+  address_line1, address_line2, city, postcode, delivery_instructions, order_notes, total_pence, amount_paid_pence, delivery_fee_pence,
+  ol_checkout_days(payment_choice, ol_checkouts(reference, business_name, collection_notes)),
+  ol_order_meals(meal_type, meal_name, main_dish_name, main_portion, menu_title, rotation_week, sides, allergens, quantity, unit_price_pence, line_total_pence, ol_order_diners(seat_no, diner_name))`
+const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null)
+
+export async function loadDayOrders(date: string): Promise<ReportOrder[]> {
+  const rows = check(await supabase.from('orders').select(ORDER_COLS).eq('order_type', 'office_lunch').eq('scheduled_date', date).order('slot_start')) as any[]
+  return (rows ?? []).map((r) => {
+    const day = one(r.ol_checkout_days) as any
+    const c = one(day?.ol_checkouts) as any
+    return { ...r, checkout: day ? { reference: c?.reference ?? '', business_name: c?.business_name ?? null, collection_notes: c?.collection_notes ?? null, payment_choice: day.payment_choice } : null, meals: r.ol_order_meals ?? [] } as ReportOrder
+  })
+}
+
+export async function loadSales(from: string, to: string): Promise<SalesOrder[]> {
+  const rows = check(await supabase.from('orders').select('id, scheduled_date, status, is_test, total_pence, delivery_fee_pence, amount_paid_pence, ol_order_meals(meal_type, meal_name, quantity, line_total_pence), payments(amount_pence, status, kind)')
+    .eq('order_type', 'office_lunch').gte('scheduled_date', from).lte('scheduled_date', to)) as any[]
+  return (rows ?? []).map((r) => ({ ...r, meals: r.ol_order_meals ?? [], payments: r.payments ?? [] }))
+}
+
+// ---------- Checkout (office-lunch server function) ----------
+export const officeLunchCall = <T,>(body: Record<string, unknown>) => callFunction<T>('office-lunch', body, true)

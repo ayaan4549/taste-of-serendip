@@ -5,6 +5,7 @@ import { adminClient, corsHeaders, json, safeEqual, sha256Hex, UserError } from 
 import { OPEN_REQUEST, payable, STRIPE_MIN_PENCE } from "../_shared/money.ts";
 import { logMessage, orderLink, sendMessage } from "../_shared/messages.ts";
 import { sendPush } from "../_shared/notify.ts";
+import { isOfficeLunch, olCancelDecision } from "../_shared/officeLunch.ts";
 
 const NOT_FOUND = "We couldn't find an order with those details. Please check your order number and email.";
 
@@ -34,6 +35,12 @@ async function findOrder(db: SupabaseClient, body: any, req: Request) {
 }
 
 const stripeReady = (s: any) => !!s?.online_payments_enabled && !!Deno.env.get("STRIPE_SECRET_KEY");
+
+/** Office Lunch: is this order still before its ordering deadline (database rule ol_customer_can_cancel)? */
+async function olBeforeDeadline(db: SupabaseClient, o: any): Promise<boolean> {
+  const { data, error } = await db.rpc("ol_customer_can_cancel", { _order: o.id });
+  return !error && data === true;
+}
 
 async function view(db: SupabaseClient, o: any) {
   const [{ data: items }, { data: details }, { data: quote }, { data: msgs }, { data: history }, { data: pays }, { data: s }] = await Promise.all([
@@ -75,7 +82,7 @@ async function view(db: SupabaseClient, o: any) {
     deposit_overdue: o.status === "awaiting_deposit" && o.deposit_due_at && new Date(o.deposit_due_at) < new Date(),
     online_payment_available: stripeReady(s),
     can_reply: !["completed", "cancelled", "declined", "refunded"].includes(o.status),
-    can_cancel: [...OPEN_REQUEST, "awaiting_deposit", "confirmed"].includes(o.status),
+    can_cancel: isOfficeLunch(o) ? await olBeforeDeadline(db, o) : [...OPEN_REQUEST, "awaiting_deposit", "confirmed"].includes(o.status),
     decline_reason: o.status === "declined" ? o.decline_reason : null,
     messages: msgs ?? [], history: history ?? [],
     payments: (pays ?? []).map((p: any) => ({ kind: p.kind, amount_pence: p.amount_pence, when: p.paid_at ?? p.created_at, verification: p.verification, method: p.method })),
@@ -154,6 +161,16 @@ Deno.serve(async (req) => {
       }
 
       case "cancel": {
+        // Office Lunch only (D11): cancelled straight away before that day's deadline, refused after it.
+        const ol = olCancelDecision(o, isOfficeLunch(o) ? await olBeforeDeadline(db, o) : false);
+        if (ol && !ol.allowed) throw new UserError(ol.message, "CANNOT_CANCEL");
+        if (ol?.allowed) {
+          const reason = String(body.reason ?? "").trim().slice(0, 500) || null;
+          await db.from("orders").update({ status: "cancelled", cancelled_at: new Date().toISOString(), cancellation_reason: reason, cancellation_requested_at: new Date().toISOString() }).eq("id", o.id).eq("status", "confirmed");
+          await sendMessage(db, { ...o, status: "cancelled" }, "cancelled", { reason: "Cancelled at your request." });
+          const { data: freshOl } = await db.from("orders").select("*").eq("id", o.id).single();
+          return json(await view(db, freshOl));
+        }
         const reason = String(body.reason ?? "").trim().slice(0, 500) || null;
         if (![...OPEN_REQUEST, "awaiting_deposit", "confirmed"].includes(o.status)) throw new UserError("This order can't be cancelled online. Please contact us.", "CANNOT_CANCEL");
         if (o.amount_paid_pence === 0 && [...OPEN_REQUEST, "awaiting_deposit"].includes(o.status)) {

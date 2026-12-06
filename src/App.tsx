@@ -40,6 +40,8 @@ const ContentAdmin = lazy(() => import('@/admin/ReportsSettings').then((m) => ({
 const OfficeLunchAdmin = lazy(() => import('@/admin/officeLunch/OfficeLunchAdmin'))
 // Office Lunch: reachable at /office-lunch but not linked from the site's navigation until launch.
 const OfficeLunchPage = lazy(() => import('@/pages/OfficeLunch'))
+const OfficeLunchCheckout = lazy(() => import('@/pages/OfficeLunchCheckout'))
+const OfficeLunchConfirmation = lazy(() => import('@/pages/OfficeLunchCheckout').then((m) => ({ default: m.OfficeLunchConfirmation })))
 
 const Loading = () => <div className="flex min-h-[50vh] items-center justify-center text-ink/50">Loading…</div>
 
@@ -59,6 +61,8 @@ export default function App() {
             <Route path="special-orders" element={<SpecialOrderPage />} />
             <Route path="catering" element={<EventCateringPage />} />
             <Route path="office-lunch" element={<OfficeLunchPage />} />
+            <Route path="office-lunch/checkout" element={<OfficeLunchCheckout />} />
+            <Route path="office-lunch/confirmation" element={<OfficeLunchConfirmation />} />
             <Route path="account/*" element={<AccountPage />} />
             <Route path="our-story" element={<StoryPage />} />
             <Route path="heritage" element={<StoryPage mode="heritage" />} />
