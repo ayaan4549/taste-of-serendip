@@ -69,13 +69,14 @@ export function SetMenuStatus({ item }: { item: MenuItem }) {
   )
 }
 
-export function IncludesList({ item, compact = false }: { item: MenuItem; compact?: boolean }) {
-  if (!item.includes?.length) return null
+export function IncludesList({ item, compact = false, list, label = 'Includes' }: { item: MenuItem; compact?: boolean; list?: string[] | null; label?: string }) {
+  const items = list ?? item.includes
+  if (!items?.length) return null
   return (
     <div className={compact ? 'mt-3' : ''}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-gold-700">Includes</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-gold-700">{label}</p>
       <ul className={`mt-1.5 grid gap-1 ${compact ? 'text-[13px]' : 'text-sm sm:grid-cols-2'}`}>
-        {item.includes.map((x) => <li key={x} className="flex items-start gap-1.5 text-ink/75"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />{x}</li>)}
+        {items.map((x) => <li key={x} className="flex items-start gap-1.5 text-ink/75"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />{x}</li>)}
       </ul>
     </div>
   )
@@ -118,7 +119,7 @@ export function DishCard({ item, orderingOpen }: { item: MenuItem; orderingOpen:
           </p>
         </div>
         <p className="mt-1.5 text-sm leading-relaxed text-ink/70">{item.description || <span className="italic text-ink/45">Description coming soon.</span>}</p>
-        <IncludesList item={item} compact />
+        <IncludesList item={item} compact list={feast?.fixed_includes} label={feast?.groups.length ? 'Included with every feast' : 'Includes'} />
         <SetMenuStatus item={item} />
         <div className="mt-3 flex flex-wrap gap-1.5"><DaysBadge item={item} /><DietaryChips item={item} />{feast?.halal_confirmed && <HalalBadge />}</div>
         <div className="mt-3 border-t border-emerald-900/10 pt-3"><AllergenList item={item} compact /></div>

@@ -146,6 +146,8 @@ export interface WeekendMenu {
   max_per_order?: number | null
   halal_confirmed_at?: string | null
   halal_confirmed_by?: string | null
+  /** Feast-only fixed inclusions (rice, sambol…). null = use the dish's own includes list. */
+  fixed_includes?: string[] | null
 }
 
 // ---------- Weekend feast choices ----------
@@ -194,6 +196,7 @@ export interface FeastConfig {
   max_people: number | null
   max_per_order: number | null
   halal_confirmed: boolean
+  fixed_includes: string[] | null
   groups: FeastGroup[]
 }
 

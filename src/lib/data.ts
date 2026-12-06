@@ -132,7 +132,7 @@ export function useWeekendDates() {
 export function useFeastConfigs() {
   return useCached<Record<string, FeastConfig>>('feast', async () => {
     const [w, g] = await Promise.all([
-      supabase.from('weekend_menus').select('menu_item_id, pricing_mode, price_per_person_pence, min_people, max_people, max_per_order, halal_confirmed_at').eq('is_published', true),
+      supabase.from('weekend_menus').select('*').eq('is_published', true),
       supabase.from('feast_choice_groups').select('*, feast_choice_options(*)').eq('is_active', true).order('sort_order'),
     ])
     if (w.error || g.error) return {}
@@ -145,6 +145,7 @@ export function useFeastConfigs() {
       max_people: (r.max_people ?? null) as number | null,
       max_per_order: (r.max_per_order ?? null) as number | null,
       halal_confirmed: !!r.halal_confirmed_at,
+      fixed_includes: Array.isArray(r.fixed_includes) && r.fixed_includes.length ? (r.fixed_includes as string[]) : null,
       groups: groups.filter((x) => x.menu_item_id === r.menu_item_id),
     } satisfies FeastConfig]))
   })

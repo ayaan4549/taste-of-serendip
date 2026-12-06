@@ -14,10 +14,16 @@ import type { Toast } from './MenuAdmin'
 type Row = WeekendMenu & { menu_items: MenuItem }
 interface DishLite { id: string; name: string; categories: { name: string } | null }
 
-const RICE_AND_CURRY = [
-  { heading: 'Choose 1 Main', help_text: 'Rice or another base', min_choices: 1, max_choices: 1 },
+// Standard feast format: one curry and two vegetable dishes, all included in the price.
+const CURRY_FORMAT = [
+  { heading: 'Choose 1 Curry', help_text: null, min_choices: 1, max_choices: 1 },
   { heading: 'Choose 2 Vegetable Dishes', help_text: null, min_choices: 2, max_choices: 2 },
-  { heading: 'Choose 1 Meat or Fish', help_text: 'Halal meat and poultry · fish available', min_choices: 1, max_choices: 1 },
+]
+// Meat and poultry start hidden until a halal-verified supplier is confirmed.
+const CURRY_OPTIONS: { name: string; kind: FeastOptionKind; is_available: boolean }[] = [
+  { name: 'Chicken curry', kind: 'poultry', is_available: false },
+  { name: 'Beef curry', kind: 'meat', is_available: false },
+  { name: 'Fish curry', kind: 'fish', is_available: true },
 ]
 
 /** Short summary for the feast card. */
@@ -78,11 +84,17 @@ export function FeastChoicesEditor({ row, onClose, onChanged, toast }: { row: Ro
   const changed = () => { void load(); onChanged() }
 
   async function addTemplate() {
-    if (groups.length && !confirm('This feast already has choice groups. Add the three rice & curry groups as well?')) return
+    const dup = groups.filter((g) => CURRY_FORMAT.some((t) => t.heading.toLowerCase() === g.heading.toLowerCase()))
+    if (dup.length) return toast.fail({ message: `This feast already has "${dup[0].heading}". Edit that group instead of adding another.` })
     const start = groups.length
-    const { error } = await supabase.from('feast_choice_groups').insert(RICE_AND_CURRY.map((t, i) => ({ ...t, menu_item_id: item.id, sort_order: start + i + 1 })))
+    const { data, error } = await supabase.from('feast_choice_groups').insert(CURRY_FORMAT.map((t, i) => ({ ...t, menu_item_id: item.id, sort_order: start + i + 1 }))).select('id, heading')
     if (error) return toast.fail(error)
-    toast.ok('Added 3 empty groups. Now add the dishes you want to offer in each.'); changed()
+    const curry = (data ?? []).find((g) => g.heading === 'Choose 1 Curry')
+    if (curry) {
+      const { error: e2 } = await supabase.from('feast_choice_options').insert(CURRY_OPTIONS.map((o, i) => ({ ...o, group_id: curry.id, premium_pence: 0, halal_verified: false, sort_order: i + 1 })))
+      if (e2) return toast.fail(e2)
+    }
+    toast.ok('Added "Choose 1 Curry" (chicken and beef stay hidden until you confirm halal suppliers) and an empty "Choose 2 Vegetable Dishes".'); changed()
   }
 
   async function moveGroup(g: FeastGroup, dir: -1 | 1) {
@@ -126,7 +138,7 @@ export function FeastChoicesEditor({ row, onClose, onChanged, toast }: { row: Ro
   const cfg: FeastConfig = {
     menu_item_id: item.id, pricing_mode: w.pricing_mode ?? 'per_feast', price_per_person_pence: w.price_per_person_pence ?? null,
     min_people: w.min_people ?? null, max_people: w.max_people ?? null, max_per_order: w.max_per_order ?? null,
-    halal_confirmed: !!w.halal_confirmed_at, groups: groups.filter((g) => g.is_active),
+    halal_confirmed: !!w.halal_confirmed_at, fixed_includes: w.fixed_includes?.length ? w.fixed_includes : null, groups: groups.filter((g) => g.is_active),
   }
 
   return (
@@ -145,7 +157,7 @@ export function FeastChoicesEditor({ row, onClose, onChanged, toast }: { row: Ro
           {!groups.length && (
             <div className="rounded-xl border border-dashed border-emerald-900/25 p-4 text-sm">
               <p className="mb-2">No choice groups yet. Customers currently get the fixed list of dishes.</p>
-              <button onClick={addTemplate} className="btn-outline py-2"><Wand2 className="h-4 w-4" /> Add rice &amp; curry format (1 main · 2 vegetable · 1 meat or fish)</button>
+              <button onClick={addTemplate} className="btn-outline py-2"><Wand2 className="h-4 w-4" /> Add standard format (1 curry · 2 vegetable dishes)</button>
             </div>
           )}
           {groups.map((g, gi) => {
@@ -208,7 +220,7 @@ export function FeastChoicesEditor({ row, onClose, onChanged, toast }: { row: Ro
           })}
           <div className="flex flex-wrap gap-2">
             <button onClick={() => setEditGroup('new')} className="btn-primary"><Plus className="h-4 w-4" /> Add choice group</button>
-            {groups.length > 0 && <button onClick={addTemplate} className="btn-ghost"><Wand2 className="h-4 w-4" /> Add rice &amp; curry groups</button>}
+            {groups.length > 0 && <button onClick={addTemplate} className="btn-ghost"><Wand2 className="h-4 w-4" /> Add standard curry &amp; vegetable groups</button>}
           </div>
         </div>
       )}
@@ -217,7 +229,7 @@ export function FeastChoicesEditor({ row, onClose, onChanged, toast }: { row: Ro
 
       {tab === 'preview' && <Preview item={item} cfg={cfg} />}
 
-      {editGroup && <GroupEditor feastId={item.id} group={editGroup === 'new' ? null : editGroup} count={groups.length} variants={variants} onClose={() => setEditGroup(null)} onSaved={() => { setEditGroup(null); changed() }} toast={toast} />}
+      {editGroup && <GroupEditor feastId={item.id} group={editGroup === 'new' ? null : editGroup} count={groups.length} variants={variants.filter((v) => v.is_available || editGroup !== 'new' && editGroup.variant_ids?.includes(v.id))} onClose={() => setEditGroup(null)} onSaved={() => { setEditGroup(null); changed() }} toast={toast} />}
       {editOption && <OptionEditor group={editOption.group} option={editOption.option} preset={editOption.preset} dishes={dishes} onClose={() => setEditOption(null)} onSaved={() => { setEditOption(null); changed() }} toast={toast} />}
     </Modal>
   )
@@ -352,7 +364,11 @@ function OptionEditor({ group, option, preset, dishes, onClose, onSaved, toast }
 }
 
 function PricingPanel({ row, item, onSaved, toast }: { row: Row; item: MenuItem; onSaved: () => void; toast: Toast }) {
-  const variants = [...item.item_variants].sort((a, b) => a.sort_order - b.sort_order)
+  const all = [...item.item_variants].sort((a, b) => a.sort_order - b.sort_order)
+  const variants = all.filter((v) => v.is_available)
+  const retired = all.filter((v) => !v.is_available)
+  const hasFixed = 'fixed_includes' in row
+  const [fixed, setFixed] = useState((row.fixed_includes ?? []).join('\n'))
   const [f, setF] = useState({
     mode: row.pricing_mode ?? 'per_feast', pp: toPounds(row.price_per_person_pence ?? null), minP: row.min_people?.toString() ?? '', maxP: row.max_people?.toString() ?? '',
     maxOrder: row.max_per_order?.toString() ?? '',
@@ -375,7 +391,9 @@ function PricingPanel({ row, item, onSaved, toast }: { row: Row; item: MenuItem;
     const priceChanges = sizeChanges.filter((c) => c.price !== c.old)
     if (priceChanges.length && !confirm(`Change these prices for ${item.name}?\n\n${priceChanges.map((c) => `${c.name}: ${priceLabel(c.old)} → ${priceLabel(c.price)}`).join('\n')}\n\nThe old prices are kept in the price history.`)) return
     setBusy(true)
+    const fixedList = fixed.split('\n').map((x) => x.trim()).filter(Boolean)
     const { error } = await supabase.from('weekend_menus').update({
+      ...(hasFixed ? { fixed_includes: fixedList.length ? fixedList : null } : {}),
       pricing_mode: f.mode, price_per_person_pence: pp, min_people: f.minP ? Number(f.minP) : null, max_people: f.maxP ? Number(f.maxP) : null,
       max_per_order: f.maxOrder ? Number(f.maxOrder) : null,
     }).eq('id', row.id)
@@ -423,7 +441,15 @@ function PricingPanel({ row, item, onSaved, toast }: { row: Row; item: MenuItem;
           </table>
         ) : <p className="text-sm text-ink/60">No sizes. The feast uses its single price: {priceLabel(item.base_price_pence)} (edit with “Name, photo, dishes &amp; prices”).</p>}
         <p className="mt-1 text-xs text-ink/55">Feast prices are separate from regular menu prices. A blank price means the feast can’t be ordered yet.</p>
+        {retired.length > 0 && (
+          <p className="mt-2 text-xs text-ink/50">Retired sizes (hidden from customers, kept for order history): {retired.map((v) => v.name).join(' · ')}</p>
+        )}
       </div>
+      {hasFixed ? (
+        <Field label="Included with every feast" hint="One per line. Fixed items only (e.g. rice, sambol, papadam, dessert). Curries and vegetables are chosen by the customer, so don’t list them here.">
+          <textarea className="input" rows={4} value={fixed} onChange={(e) => setFixed(e.target.value)} placeholder={(item.includes ?? []).join('\n')} />
+        </Field>
+      ) : <p className="text-xs text-ink/55">“Included with every feast” can be edited here once the database update for fixed inclusions has been approved.</p>}
       <Field label="Maximum feasts per order (optional)" hint="Blank = no limit (up to 50)."><input className="input max-w-[200px]" inputMode="numeric" value={f.maxOrder} onChange={(e) => setF({ ...f, maxOrder: e.target.value.replace(/\D/g, '') })} placeholder="No limit" /></Field>
       <div className="flex justify-end"><button onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Save pricing'}</button></div>
 
@@ -449,6 +475,7 @@ function Preview({ item, cfg }: { item: MenuItem; cfg: FeastConfig }) {
   return (
     <div className="mx-auto max-w-lg rounded-3xl bg-cream-50 p-5 ring-1 ring-emerald-900/10">
       <p className="mb-3 text-xs uppercase tracking-wide text-ink/50">Preview only: this is what customers will see. Nothing is ordered.</p>
+      {cfg.fixed_includes && <div className="mb-4"><p className="text-xs font-semibold uppercase tracking-wide text-gold-700">Included with every feast</p><p className="text-sm text-ink/75">{cfg.fixed_includes.join(' · ')}</p></div>}
       {variants.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-2">
           {variants.map((v) => <button key={v.id} onClick={() => setVariantId(v.id)} className={variantId === v.id ? 'btn-primary py-1.5' : 'btn-ghost py-1.5'}>{v.name}</button>)}

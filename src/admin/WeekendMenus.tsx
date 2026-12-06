@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Plus, Pencil, Settings2, Eye, EyeOff, Pause, Play, CalendarDays, ListChecks } from 'lucide-react'
+import { Plus, Pencil, Settings2, Eye, EyeOff, Pause, Play, CalendarDays, ListChecks, MonitorSmartphone } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { invalidate } from '@/lib/data'
 import { formatDate, gbp, priceLabel, toPence, toPounds } from '@/lib/format'
@@ -7,6 +7,7 @@ import { DAY_NAMES, daysLabel, type Allergen, type Category, type MenuItem, type
 import { Field, Modal, PageHeader, Toggle, useToast } from './shared'
 import { DishEditor, type Toast } from './MenuAdmin'
 import { FeastChoicesEditor, FeastSummary, useFeastSummary } from './FeastChoicesAdmin'
+import { DishOptionsModal } from '@/components/DishOptionsModal'
 
 interface Slot { id: string; fulfilment: 'collection' | 'delivery'; day_of_week: number; slot_start: string; slot_end: string; is_active: boolean }
 type Row = WeekendMenu & { menu_items: MenuItem }
@@ -23,6 +24,7 @@ export default function WeekendMenus() {
   const [editDish, setEditDish] = useState<MenuItem | 'new' | null>(null)
   const [editSettings, setEditSettings] = useState<Row | null>(null)
   const [editChoices, setEditChoices] = useState<Row | null>(null)
+  const [testItem, setTestItem] = useState<MenuItem | null>(null)
   const feastSummary = useFeastSummary(rows.map((r) => r.menu_item_id))
   const [loading, setLoading] = useState(true)
 
@@ -76,7 +78,8 @@ export default function WeekendMenus() {
           {rows.map((r) => {
             const m = r.menu_items
             const dates = status.filter((d) => d.menu_item_id === r.menu_item_id).slice(0, 6)
-            const variants = [...m.item_variants].sort((a, b) => a.sort_order - b.sort_order)
+            const variants = [...m.item_variants].filter((v) => v.is_available).sort((a, b) => a.sort_order - b.sort_order)
+            const retiredCount = m.item_variants.length - variants.length
             return (
               <article key={r.id} className="card overflow-hidden">
                 <div className="flex flex-col gap-4 p-4 sm:flex-row sm:p-5">
@@ -101,6 +104,7 @@ export default function WeekendMenus() {
                     <p className="mt-1 text-sm">
                       {r.pricing_mode === 'per_person' ? `Per person: ${priceLabel(r.price_per_person_pence ?? null)}` : variants.length ? variants.map((v) => `${v.name}${v.serves ? ` (serves ${v.serves})` : ''}: ${priceLabel(v.price_pence ?? m.base_price_pence)}`).join(' · ') : priceLabel(m.base_price_pence)}
                     </p>
+                    {retiredCount > 0 && <p className="text-xs text-ink/50">{retiredCount} retired size{retiredCount === 1 ? '' : 's'} kept for order history</p>}
                     <FeastSummary row={r} groups={feastSummary.groups} />
                   </div>
                 </div>
@@ -124,6 +128,7 @@ export default function WeekendMenus() {
                   <button onClick={() => setEditDish(m)} className="btn-outline py-2"><Pencil className="h-4 w-4" /> Name, photo, dishes &amp; prices</button>
                   <button onClick={() => setEditChoices(r)} className="btn-primary py-2"><ListChecks className="h-4 w-4" /> Choices &amp; pricing</button>
                   <button onClick={() => setEditSettings(r)} className="btn-outline py-2"><Settings2 className="h-4 w-4" /> Dates, cut-off &amp; capacity</button>
+                  <button onClick={() => { invalidate('feast'); setTestItem({ ...m, item_variants: [...m.item_variants].sort((a, b) => a.sort_order - b.sort_order) }) }} className="btn-ghost py-2" title="Opens the real customer pop-up. Only visible to staff."><MonitorSmartphone className="h-4 w-4" /> Test customer pop-up</button>
                   <button onClick={() => publish(r)} className={r.is_published ? 'btn-ghost py-2' : 'btn-primary py-2'}>{r.is_published ? <><EyeOff className="h-4 w-4" /> Unpublish</> : <><Eye className="h-4 w-4" /> Publish</>}</button>
                   <button onClick={() => patch(r, { ordering_paused: !r.ordering_paused }, r.ordering_paused ? 'Ordering resumed' : 'Ordering paused')} className="btn-ghost py-2">{r.ordering_paused ? <><Play className="h-4 w-4" /> Resume ordering</> : <><Pause className="h-4 w-4" /> Pause ordering</>}</button>
                 </div>
@@ -150,6 +155,7 @@ export default function WeekendMenus() {
         />
       )}
       {editSettings && <SettingsEditor row={editSettings} slots={slots} onClose={() => setEditSettings(null)} onSaved={() => { setEditSettings(null); void load(); toast.ok('Set menu settings saved') }} toast={toast} />}
+      {testItem && <DishOptionsModal item={testItem} onClose={() => setTestItem(null)} />}
       {editChoices && <FeastChoicesEditor row={editChoices} onClose={() => { setEditChoices(null); void load() }} onChanged={() => { void feastSummary.reload() }} toast={toast} />}
       {toast.node}
     </div>

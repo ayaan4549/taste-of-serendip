@@ -82,7 +82,9 @@ export function DishOptionsModal({ item, onClose }: { item: MenuItem; onClose: (
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto p-5">
-          {!groups.length && <IncludesList item={item} />}
+          {groups.length > 0
+            ? (cfg?.fixed_includes ? <IncludesList item={item} list={cfg.fixed_includes} label="Included with every feast" /> : null)
+            : <IncludesList item={item} list={cfg?.fixed_includes} />}
           {variants.length > 0 && (
             <fieldset>
               <legend className="mb-2 font-semibold text-emerald-900">{cfg ? 'Choose a size' : 'Choose an option'}</legend>
