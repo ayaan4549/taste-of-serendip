@@ -1,5 +1,5 @@
 -- =====================================================================
--- STAGE 2 - PART A (revision 3): 1 curry + 2 vegetables on the three feasts
+-- STAGE 2 - PART A (revision 4): 1 curry + 2 vegetables on the three feasts
 -- PROPOSED - NOT YET RUN. Needs separate written approval.
 -- Runs as ONE transaction. Any failed check stops everything and
 -- nothing is changed.
@@ -41,6 +41,9 @@ create temp table _protect on commit drop as
   union all
   select 'dish', m.id, m.id, m.name, m.base_price_pence, null, m.is_available, m.sort_order, null
     from menu_items m where m.id in ('61d97780-fb62-464f-9860-031050a28d22', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', '243caffb-013c-4ff5-9397-f840ca811119');
+create temp table _perperson_history on commit drop as select
+  (select count(*) from selling_price_history where target_id = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') as price_history,
+  (select count(*) from admin_audit_log where record_id::text = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') as audit_entries;
 create temp table _includes on commit drop as select id, includes from menu_items
   where id in ('61d97780-fb62-464f-9860-031050a28d22', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', '243caffb-013c-4ff5-9397-f840ca811119');
 
@@ -117,13 +120,16 @@ insert into item_variants (id, menu_item_id, name, price_pence, is_default, is_a
   ('eeb03470-e503-40e2-94a2-2d53bc3af87b', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', 'Individual',     null, false, false, 5),
   ('5a9e8d58-f79c-4248-8c4f-c18bb038e854', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', 'Family portion', null, false, false, 6);
 
--- A2. Two groups per feast. Muslim & Malay groups apply ONLY to its two new sizes,
---     so the 4 curry-specific sizes and the £14.99 Per Person size work exactly as now.
+-- A2. Two groups per feast. Muslim & Malay groups apply to the £14.99 Per Person size
+--     and the two new sizes (listed in the GROUP's variant_ids; the size records
+--     themselves are not edited). The 4 curry-specific sizes keep working as now.
+--     Note: from this point the preview site asks for 1 curry + 2 vegetables on the
+--     Per Person size; the live site's code ignores choice groups.
 insert into feast_choice_groups (id, menu_item_id, heading, min_choices, max_choices, sort_order, variant_ids) values
   ('c5578314-84a7-4d39-be8f-2f442021fa77', '61d97780-fb62-464f-9860-031050a28d22', 'Choose 1 Curry',            1, 1, 1, null),
   ('0b67b857-f58e-4672-ae44-5598d36e0ea6', '61d97780-fb62-464f-9860-031050a28d22', 'Choose 2 Vegetable Dishes', 2, 2, 2, null),
-  ('b6ed7885-5ddf-40b5-ac10-5697a9866b45', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', 'Choose 1 Curry',            1, 1, 1, array['eeb03470-e503-40e2-94a2-2d53bc3af87b', '5a9e8d58-f79c-4248-8c4f-c18bb038e854']::uuid[]),
-  ('fe5f1cfa-0f55-46df-9f1f-899a31cb710e', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', 'Choose 2 Vegetable Dishes', 2, 2, 2, array['eeb03470-e503-40e2-94a2-2d53bc3af87b', '5a9e8d58-f79c-4248-8c4f-c18bb038e854']::uuid[]),
+  ('b6ed7885-5ddf-40b5-ac10-5697a9866b45', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', 'Choose 1 Curry',            1, 1, 1, array['e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32', 'eeb03470-e503-40e2-94a2-2d53bc3af87b', '5a9e8d58-f79c-4248-8c4f-c18bb038e854']::uuid[]),
+  ('fe5f1cfa-0f55-46df-9f1f-899a31cb710e', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', 'Choose 2 Vegetable Dishes', 2, 2, 2, array['e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32', 'eeb03470-e503-40e2-94a2-2d53bc3af87b', '5a9e8d58-f79c-4248-8c4f-c18bb038e854']::uuid[]),
   ('22627757-5e8b-4941-8e06-f6aba7c12857', '243caffb-013c-4ff5-9397-f840ca811119', 'Choose 1 Curry',            1, 1, 1, null),
   ('4b3853ba-1efd-4e48-9fcf-a646a6ff4f1c', '243caffb-013c-4ff5-9397-f840ca811119', 'Choose 2 Vegetable Dishes', 2, 2, 2, null);
 
@@ -165,6 +171,14 @@ begin
   if not exists (select 1 from item_variants where id = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32' and name = 'Heritage Feast Set menu (Per Person 1)' and price_pence = 1499 and is_default and is_available)
      or (select count(*) from item_variants where menu_item_id = 'd9d851ff-b762-4049-aa30-0be37cdcd99d' and is_default) <> 1
     then raise exception 'After-check: the Per Person size or default changed'; end if;
+  -- Its price history and audit history are untouched (no new entries)
+  if (select count(*) from selling_price_history where target_id = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') <> (select price_history from _perperson_history)
+     or (select count(*) from admin_audit_log where record_id::text = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') <> (select audit_entries from _perperson_history)
+    then raise exception 'After-check: Per Person size history changed'; end if;
+  -- Muslim & Malay choices apply to exactly: Per Person, new Individual, new Family (never the 4 curry-specific sizes)
+  if exists (select 1 from feast_choice_groups where id in ('b6ed7885-5ddf-40b5-ac10-5697a9866b45', 'fe5f1cfa-0f55-46df-9f1f-899a31cb710e')
+              and not (variant_ids @> array['e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32', 'eeb03470-e503-40e2-94a2-2d53bc3af87b', '5a9e8d58-f79c-4248-8c4f-c18bb038e854']::uuid[] and cardinality(variant_ids) = 3))
+    then raise exception 'After-check: Muslim & Malay group sizes wrong'; end if;
   -- Exactly what was added
   if (select count(*) from item_variants where menu_item_id = 'd9d851ff-b762-4049-aa30-0be37cdcd99d') <> 7
      or (select count(*) from item_variants where menu_item_id = 'd9d851ff-b762-4049-aa30-0be37cdcd99d' and is_available) <> 5

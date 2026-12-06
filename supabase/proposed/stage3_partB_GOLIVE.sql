@@ -1,5 +1,5 @@
 -- =====================================================================
--- STAGE 3 - PART B (revision 3): switch Muslim & Malay to Individual / Family
+-- STAGE 3 - PART B (revision 4): switch Muslim & Malay to Individual / Family
 -- PROPOSED - NOT YET RUN. GO-LIVE DAY only, together with the preview
 -- code going live. Needs separate approval.
 --
@@ -8,7 +8,8 @@
 -- * The new Individual and Family sizes are switched ON. They must have
 --   prices you have entered first. This script never sets prices.
 -- * The £14.99 "Heritage Feast Set menu (Per Person 1)" size is NOT
---   touched: it stays on, at £14.99, and stays the default size.
+--   touched: it stays on, at £14.99, and stays the default size. It already
+--   has the curry and vegetable choices from Part A.
 -- =====================================================================
 begin;
 

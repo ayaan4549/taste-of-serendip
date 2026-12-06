@@ -1,6 +1,6 @@
 -- =====================================================================
 -- FULL ROLLBACK of Stage 2 Part A and (if it ran) Stage 3 Part B
--- Revision 3. PROPOSED - NOT YET RUN. Needs separate approval.
+-- Revision 4. PROPOSED - NOT YET RUN. Needs separate approval.
 -- Runs as ONE transaction.
 --
 -- Restores every size's on/off and default setting exactly as recorded
@@ -19,6 +19,10 @@ create temp table _prices on commit drop as
      and id not in ('eeb03470-e503-40e2-94a2-2d53bc3af87b', '5a9e8d58-f79c-4248-8c4f-c18bb038e854')
   union all
   select id, price_pence from item_extras where menu_item_id in ('61d97780-fb62-464f-9860-031050a28d22', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', '243caffb-013c-4ff5-9397-f840ca811119');
+create temp table _perperson on commit drop as select
+  (select row(name, price_pence, is_default, is_available, sort_order)::text from item_variants where id = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') as fingerprint,
+  (select count(*) from selling_price_history where target_id = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') as price_history,
+  (select count(*) from admin_audit_log where record_id::text = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') as audit_entries;
 create temp table _includes on commit drop as select id, includes from menu_items
   where id in ('61d97780-fb62-464f-9860-031050a28d22', 'd9d851ff-b762-4049-aa30-0be37cdcd99d', '243caffb-013c-4ff5-9397-f840ca811119');
 
@@ -39,10 +43,13 @@ end $$;
 
 -- 1. Restore on/off and default settings of the ORIGINAL sizes from the earliest backup
 --    (before Part A). Part A changed none of them, so this undoes Part B if it ran.
+--    Only sizes whose settings actually differ are touched, so the £14.99 Per Person
+--    size (never changed) gets no new audit or history entries.
 update item_variants v set is_available = b.is_available, is_default = b.is_default
   from (select distinct on (variant_id) variant_id, is_available, is_default
           from feast_setup_backup where stage = 'before_part_A' order by variant_id, id) b
- where v.id = b.variant_id;
+ where v.id = b.variant_id
+   and (v.is_available is distinct from b.is_available or v.is_default is distinct from b.is_default);
 
 -- 2. Remove the curry/vegetable options and groups added by Part A (exact IDs).
 --    This also removes any vegetable options you add later in those six groups.
@@ -76,6 +83,11 @@ begin
     then raise exception 'Check: a price changed'; end if;
   if exists (select 1 from _includes i join menu_items m on m.id = i.id where m.includes is distinct from i.includes)
     then raise exception 'Check: an Includes list changed'; end if;
+  -- the £14.99 Per Person size record and its history are exactly as before the rollback
+  if (select row(name, price_pence, is_default, is_available, sort_order)::text from item_variants where id = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') is distinct from (select fingerprint from _perperson)
+     or (select count(*) from selling_price_history where target_id = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') <> (select price_history from _perperson)
+     or (select count(*) from admin_audit_log where record_id::text = 'e4c8c9aa-dfd2-4f27-a516-98a09b7d7e32') <> (select audit_entries from _perperson)
+    then raise exception 'Check: the Per Person size or its history changed'; end if;
 end $$;
 
 -- 6. Remove the backup table last (everything is restored)
