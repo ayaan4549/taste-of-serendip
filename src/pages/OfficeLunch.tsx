@@ -120,12 +120,12 @@ function DayCard({ day }: { day: PublicDay }) {
   const sides = day.menu ? DISH_ROLES.map((r) => day.menu!.dishes.find((d) => d.role === r)).filter(Boolean) : []
   const allergens = day.menu ? [...new Set([...day.menu.meals.flatMap((m) => m.allergens), ...day.menu.dishes.flatMap((d) => d.allergens)])] : []
   return (
-    <article className={`card flex flex-col overflow-hidden ${open ? '' : 'opacity-75'}`}>
+    <article className={`card flex flex-col overflow-hidden ${open ? '' : 'opacity-75'} ${day.menu ? '' : 'self-start'}`}>
       {photo && <img src={photo} alt="" className="aspect-[16/9] w-full object-cover" loading="lazy" />}
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div className="flex items-start justify-between gap-2">
           <div><p className="text-sm font-semibold text-gold-600">{formatDate(day.date)}</p><h2 className="font-display text-xl font-semibold text-emerald-900">{day.menu?.title ?? STATUS_TEXT[day.status]}</h2></div>
-          <span className={`chip shrink-0 ${open ? 'bg-emerald-800/10 text-emerald-900' : 'bg-ink/10 text-ink/70'}`}>{open ? <><Clock className="mr-1 h-3 w-3" />Order by {formatDeadline(new Date(day.deadline))}</> : STATUS_TEXT[day.status]}</span>
+          {(open || day.menu) && <span className={`chip shrink-0 ${open ? 'bg-emerald-800/10 text-emerald-900' : 'bg-ink/10 text-ink/70'}`}>{open ? <><Clock className="mr-1 h-3 w-3" />Order by {formatDeadline(new Date(day.deadline))}</> : STATUS_TEXT[day.status]}</span>}
         </div>
         {day.menu?.description && <p className="text-sm text-ink/70">{day.menu.description}</p>}
         {day.menu && (

@@ -33,6 +33,7 @@ export const owed = (o: Pick<ReportOrder, 'total_pence' | 'amount_paid_pence'>) 
 const money = (p: number) => `£${(p / 100).toFixed(2)}`
 export function paymentLine(o: ReportOrder): string {
   const how = o.checkout?.payment_choice === 'pay_on_delivery' ? 'Pay on Delivery' : o.checkout?.payment_choice === 'pay_on_collection' ? 'Pay on Collection' : 'Card'
+  if (!GOING_AHEAD.includes(o.status)) return `${how} · nothing to collect`
   const due = owed(o)
   // Pay later stays due until staff record the money.
   return due === 0 ? `${how} · Paid` : `${how} · Collect ${money(due)} ${o.fulfilment === 'delivery' ? 'on delivery' : 'at collection'}`

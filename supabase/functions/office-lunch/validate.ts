@@ -117,7 +117,8 @@ export function mapDbError(e: { code?: string; message?: string }): CheckoutErro
   if (ol) {
     const code = ol[1].replace(/^OL_/, "");
     const status = ["LEGACY_ACTIVE", "OFF", "NOT_CONFIGURED"].includes(code) ? 503 : code === "TEST_NOT_ALLOWED" ? 403 : ["FULL", "WINDOW_FULL", "MEAL_FULL", "SOLD_OUT", "PRICE_CHANGED", "POSSIBLE_DUPLICATE", "KEY_REUSED"].includes(code) ? 409 : 400;
-    return new CheckoutError(ol[2].trim(), code, status);
+    const text = ol[2].trim();
+    return new CheckoutError(text.charAt(0).toUpperCase() + text.slice(1), code, status);
   }
   if (e.code === "55P03" || /lock timeout/i.test(msg)) return new CheckoutError("We're very busy right now. Nothing has been ordered yet. Please try again in a moment.", "BUSY", 503);
   if (e.code === "57014" || /statement timeout/i.test(msg)) return new CheckoutError("That took too long. Nothing has been ordered yet. Please try again.", "TIMEOUT", 503);

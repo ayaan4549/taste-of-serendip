@@ -59,7 +59,7 @@ export function DailyOrders() {
       </DateBar>
       {d.error && <p className="text-chilli">{d.error}</p>}
       {tests && <TestMark />}
-      <p className="mb-3 text-sm text-ink/70">{formatDate(d.date)} · {s.counted.length} order(s) going ahead · {s.counted.reduce((a, o) => a + o.meals.reduce((x, m) => x + m.quantity, 0), 0)} meals{s.excluded.length ? ` · ${s.excluded.length} cancelled or refunded` : ''}{!tests && s.tests.length ? ` · ${s.tests.length} test order(s) hidden` : ''}</p>
+      {tests ? <p className="mb-3 text-sm text-ink/70">{formatDate(d.date)} · {s.tests.length} test order(s), not counted anywhere</p> : <p className="mb-3 text-sm text-ink/70">{formatDate(d.date)} · {s.counted.length} order(s) going ahead · {s.counted.reduce((a, o) => a + o.meals.reduce((x, m) => x + m.quantity, 0), 0)} meals{s.excluded.length ? ` · ${s.excluded.length} cancelled or refunded` : ''}{!tests && s.tests.length ? ` · ${s.tests.length} test order(s) hidden` : ''}</p>}
       {list.length === 0 ? <p className="card p-5 text-sm text-ink/60">{d.loading ? 'Loading…' : 'No Office Lunch orders for this date.'}</p> : (
         <div className="overflow-x-auto rounded-2xl bg-cream-50 ring-1 ring-emerald-900/5">
           <table className="w-full min-w-[900px] text-sm">
@@ -69,7 +69,9 @@ export function DailyOrders() {
                 <tr key={o.id} className={`border-b border-emerald-900/5 align-top ${['cancelled', 'refunded', 'refund_pending'].includes(o.status) ? 'opacity-60' : ''}`}>
                   <td className="p-3"><Link to={`/admin/orders/${o.id}`} className="font-semibold text-emerald-800 underline">{o.order_number}</Link>{o.is_test && <span className="chip ml-1 bg-sky-100 text-sky-800">TEST</span>}<span className="block text-xs text-ink/50">{o.checkout?.reference}</span></td>
                   <td className="p-3">{o.fulfilment === 'delivery' ? 'Delivery' : 'Collection'}<span className="block">{o.slot_start.slice(0, 5)}–{o.slot_end.slice(0, 5)}</span></td>
-                  <td className="p-3">{o.checkout?.business_name && <span className="block font-medium">{o.checkout.business_name}</span>}{o.customer_name}<span className="block text-xs text-ink/55">{o.customer_phone}</span></td>
+                  <td className="p-3">{o.checkout?.business_name && <span className="block font-medium">{o.checkout.business_name}</span>}{o.customer_name}<span className="block text-xs text-ink/55">{o.customer_phone}</span>
+                    {o.fulfilment === 'delivery' && <span className="mt-1 block text-xs">{[o.address_line1, o.address_line2, o.city, o.postcode].filter(Boolean).join(', ')}</span>}
+                    {(o.delivery_instructions || o.checkout?.collection_notes || o.order_notes) && <span className="mt-1 block text-xs italic text-ink/70">“{[o.delivery_instructions, o.checkout?.collection_notes, o.order_notes].filter(Boolean).join(' · ')}”</span>}</td>
                   <td className="p-3">{mealsWithNames(o)}</td>
                   <td className="p-3">{gbp(o.total_pence)}</td>
                   <td className="p-3">{paymentLine(o)}</td>
@@ -113,10 +115,10 @@ export function KitchenSheet() {
             {k.totals.meals === 0 ? <p className="mt-4 text-sm text-ink/60">Nothing to prepare for this date.</p> : (
               <>
                 <h3 className="mt-5 font-semibold text-emerald-900">Mains</h3>
-                <table className="mt-1 w-full text-sm"><thead className="text-left text-xs uppercase text-ink/50"><tr><th className="py-1">Meal</th><th>Dish</th><th className="text-right">Quantity</th><th className="text-right">Portion</th><th className="text-right">Total to prepare</th></tr></thead>
-                  <tbody>{k.mains.map((m) => <tr key={`${m.meal_type}${m.main_dish_name}`} className="border-t border-emerald-900/10"><td className="py-1.5 font-medium">{m.meal_name}</td><td>{m.main_dish_name}</td><td className="text-right text-lg font-semibold">{m.quantity}</td><td className="text-right">{portionLabel(m.portion)}</td><td className="text-right">{portionTotal(m.portion, m.quantity) ?? '—'}</td></tr>)}</tbody></table>
+                <div className="overflow-x-auto print:overflow-visible"><table className="mt-1 w-full min-w-[520px] text-sm print:min-w-0"><thead className="text-left text-xs uppercase text-ink/50"><tr><th className="py-1">Meal</th><th>Dish</th><th className="text-right">Quantity</th><th className="text-right">Portion</th><th className="text-right">Total to prepare</th></tr></thead>
+                  <tbody>{k.mains.map((m) => <tr key={`${m.meal_type}${m.main_dish_name}`} className="border-t border-emerald-900/10"><td className="py-1.5 font-medium">{m.meal_name}</td><td>{m.main_dish_name}</td><td className="text-right text-lg font-semibold">{m.quantity}</td><td className="text-right">{portionLabel(m.portion)}</td><td className="text-right">{portionTotal(m.portion, m.quantity) ?? '—'}</td></tr>)}</tbody></table></div>
                 <h3 className="mt-5 font-semibold text-emerald-900">Rice, vegetables and dessert (with every meal)</h3>
-                <table className="mt-1 w-full text-sm"><tbody>{k.sides.map((x) => <tr key={`${x.role}${x.name}`} className="border-t border-emerald-900/10"><td className="py-1.5 text-ink/60">{DISH_ROLE_LABEL[x.role as DishRole] ?? x.role}</td><td className="font-medium">{x.name}</td><td className="text-right text-lg font-semibold">{x.quantity}</td><td className="text-right">{portionLabel(x.portion)}</td><td className="text-right">{portionTotal(x.portion, x.quantity) ?? '—'}</td></tr>)}</tbody></table>
+                <div className="overflow-x-auto print:overflow-visible"><table className="mt-1 w-full min-w-[480px] text-sm print:min-w-0"><tbody>{k.sides.map((x) => <tr key={`${x.role}${x.name}`} className="border-t border-emerald-900/10"><td className="py-1.5 text-ink/60">{DISH_ROLE_LABEL[x.role as DishRole] ?? x.role}</td><td className="font-medium">{x.name}</td><td className="text-right text-lg font-semibold">{x.quantity}</td><td className="text-right">{portionLabel(x.portion)}</td><td className="text-right">{portionTotal(x.portion, x.quantity) ?? '—'}</td></tr>)}</tbody></table></div>
                 <h3 className="mt-5 font-semibold text-emerald-900">Allergens in today's food</h3>
                 <p className="text-sm">{k.allergens.join(', ') || 'None recorded'}</p>
                 {k.allergyNotes.length > 0 && (
@@ -234,7 +236,7 @@ function Breakdown({ title, rows, hideOrders }: { title: string; rows: { label: 
     <div className="card p-4">
       <h3 className="mb-2 font-semibold text-emerald-900">{title}</h3>
       {rows.length === 0 ? <p className="text-sm text-ink/50">No sales in this period.</p> : (
-        <table className="w-full text-sm"><tbody>{rows.map((r) => <tr key={r.label} className="border-t border-emerald-900/10"><td className="py-1">{r.label}</td>{!hideOrders && <td className="text-right text-ink/60">{r.orders} ord.</td>}<td className="text-right">{r.meals} meals</td><td className="text-right font-medium">{gbp(r.revenue)}</td></tr>)}</tbody></table>
+        <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-sm"><tbody>{rows.map((r) => <tr key={r.label} className="border-t border-emerald-900/10"><td className="py-1">{r.label}</td>{!hideOrders && <td className="pl-3 text-right text-ink/60">{r.orders} ord.</td>}<td className="pl-3 text-right">{r.meals} meals</td><td className="pl-3 text-right font-medium">{gbp(r.revenue)}</td></tr>)}</tbody></table></div>
       )}
     </div>
   )

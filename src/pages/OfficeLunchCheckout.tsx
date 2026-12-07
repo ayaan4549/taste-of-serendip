@@ -50,7 +50,7 @@ export default function OfficeLunchCheckout() {
   const unavailable = pub.notInstalled || !pub.data?.settings.available || (opts.error && /isn't available|not available/i.test(opts.error))
   if (unavailable) return <Notice title="Office Lunch is coming soon" text="Online ordering for Office Lunch isn't open yet." />
   if (Object.keys(basket.days).length === 0) return <Notice title="Your Office Lunch basket is empty" text="Choose your meals first." />
-  if (opts.error || !o) return <Notice title="Something went wrong" text={opts.error ?? 'Please try again.'} />
+  if (opts.error || !o) return <Notice title="Something went wrong" text="We couldn't load Office Lunch checkout. Your basket is still saved." retry />
 
   async function checkPostcode() {
     setChecking(true); setError(null)
@@ -199,8 +199,8 @@ export default function OfficeLunchCheckout() {
   )
 }
 
-function Notice({ title, text }: { title: string; text: string }) {
-  return <div className="container-x py-20 text-center"><h1 className="section-title mb-3">{title}</h1><p className="text-ink/70">{text}</p><Link to="/office-lunch" className="btn-primary mt-6">Back to Office Lunch</Link></div>
+function Notice({ title, text, retry }: { title: string; text: string; retry?: boolean }) {
+  return <div className="container-x py-20 text-center"><h1 className="section-title mb-3">{title}</h1><p className="text-ink/70">{text}</p><div className="mt-6 flex justify-center gap-2">{retry && <button onClick={() => window.location.reload()} className="btn-primary">Try again</button>}<Link to="/office-lunch" className={retry ? 'btn-outline' : 'btn-primary'}>Back to Office Lunch</Link></div></div>
 }
 
 export function OfficeLunchConfirmation() {
@@ -215,7 +215,7 @@ export function OfficeLunchConfirmation() {
       <h1 className="section-title mb-2">{r.already_submitted ? 'Your order was already placed' : 'Thank you, your order is placed'}</h1>
       <p className="mb-6 text-ink/70">Reference <strong>{r.reference}</strong> · total {gbp(r.total_pence)}. Nothing has been charged: you pay on collection or on delivery. Each day is its own order; keep these links to view or cancel a day before its ordering deadline.</p>
       <ul className="space-y-2">
-        {r.days.map((d) => <li key={d.order_number} className="card flex items-center justify-between p-4"><span><strong>{formatDate(d.date)}</strong> · {d.order_number} · {gbp(d.total_pence)}</span>{d.view_url && <a href={d.view_url} className="btn-outline py-2">View order</a>}</li>)}
+        {r.days.map((d) => <li key={d.order_number} className="card flex items-center justify-between p-4"><span><strong>{formatDate(d.date)}</strong> · {d.order_number} · {gbp(d.total_pence)}</span>{d.view_url && <a href={d.view_url} className="btn-outline shrink-0 whitespace-nowrap py-2">View order</a>}</li>)}
       </ul>
       <Link to="/office-lunch" className="btn-ghost mt-6">Back to Office Lunch</Link>
     </div>

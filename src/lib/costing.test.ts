@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { analysePrice, bulkTiers, costForSale, unitSaleCost, costPerBase, costRecipe, chosenPrice, latestBySupplier, roundP, suggestPrices, toBase, type CostingData, type Ingredient, type PriceRow, type Recipe, type RecipeLine, type Settings } from './costing'
+import { analysePrice, bulkTiers, costForSale, unitSaleCost, costPerBase, costRecipe, chosenPrice, latestBySupplier, roundP, suggestPrices, toBase, type CostingData, type Ingredient, type PriceRow, type Recipe, type RecipeLine, type Settings } from './costing.ts'
 
 const S: Settings = { labour_rate_pence: 1250, overhead_pct: 5, target_food_cost_pct: 30, target_margin_pct: 60, min_margin_pct: 20, round_to_pence: 10, alert_threshold_pct: 5, vat_registered: false, vat_rate_pct: 20, prices_include_vat: true }
 const ing = (id: string, base: 'g' | 'ml' | 'each' = 'g', extra: Partial<Ingredient> = {}): Ingredient => ({ id, name: id, base_unit: base, density_g_per_ml: null, costing_basis: 'latest', preferred_supplier_id: null, ...extra })
