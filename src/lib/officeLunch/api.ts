@@ -7,7 +7,7 @@ import { addDays } from './logic'
 import type { ReportOrder, SalesOrder } from './reports'
 import { callFunction } from '@/lib/supabase'
 import type {
-  OlDateMealStatus, OlDateOverride, OlDayDish, OlDayMeal, OlMealType, OlPostcode, OlSettings, OlTemplate, OlWindow, OlZone, PublicMenu, PublicSettings,
+  OlDateDishStatus, OlDateMealStatus, OlDateOverride, OlDayDish, OlDayMeal, OlMealType, OlPostcode, OlSettings, OlTemplate, OlWindow, OlZone, PublicMenu, PublicSettings,
 } from './types'
 
 export class NotInstalledError extends Error {
@@ -31,6 +31,8 @@ export function friendly(message: string): string {
   const m = message.match(/OL_[A-Z_]+:\s*(.*)$/)
   if (m) return m[1]
   if (/row-level security|permission denied/i.test(message)) return 'Only an administrator can make this change.'
+  if (/order copies cannot be changed/i.test(message)) return 'Past orders were placed from this menu, so it can\'t be deleted (their records must stay intact). Unpublish it, or move it out of the rotation, instead.'
+  if (/ol_date_overrides.*foreign key|foreign key.*ol_date_overrides|violates foreign key constraint "ol_date_overrides/i.test(message)) return 'This menu is set for particular dates in Calendar & Overrides. Remove it from those dates first.'
   return message
 }
 
@@ -40,6 +42,8 @@ export interface AdminData {
   templates: OlTemplate[]
   meals: OlDayMeal[]
   dishes: OlDayDish[]
+  /** True once the menu catalogue add-on (photos per dish, dish availability, move/reorder) is installed. */
+  addon: boolean
 }
 
 export async function loadAdminData(): Promise<AdminData> {
@@ -52,15 +56,24 @@ export async function loadAdminData(): Promise<AdminData> {
   ])
   const settings = check(s) as OlSettings | null
   if (!settings) throw new NotInstalledError()
-  return { settings, mealTypes: check(t) ?? [], templates: check(tp) ?? [], meals: check(m) ?? [], dishes: check(d) ?? [] }
+  const addon = await addonInstalled()
+  return { settings, mealTypes: check(t) ?? [], templates: check(tp) ?? [], meals: check(m) ?? [], dishes: check(d) ?? [], addon }
+}
+
+/** The add-on creates ol_date_dish_status; its absence means Stage 3a alone is installed. */
+export async function addonInstalled(): Promise<boolean> {
+  const { error } = await supabase.from('ol_date_dish_status').select('service_date').limit(1)
+  return !error
 }
 
 export async function loadCalendar(from: string, to: string) {
-  const [o, s] = await Promise.all([
+  const [o, s, ds] = await Promise.all([
     supabase.from('ol_date_overrides').select('*').gte('service_date', from).lte('service_date', to),
     supabase.from('ol_date_meal_status').select('*').gte('service_date', from).lte('service_date', to),
+    supabase.from('ol_date_dish_status').select('*').gte('service_date', from).lte('service_date', to),
   ])
-  return { overrides: (check(o) ?? []) as OlDateOverride[], status: (check(s) ?? []) as OlDateMealStatus[] }
+  // Dish availability needs the add-on; without it the calendar works as before.
+  return { overrides: (check(o) ?? []) as OlDateOverride[], status: (check(s) ?? []) as OlDateMealStatus[], dishStatus: (ds.error ? [] : ds.data ?? []) as OlDateDishStatus[], addon: !ds.error }
 }
 
 export async function loadDeliveryData() {
@@ -73,7 +86,7 @@ export async function loadDeliveryData() {
 }
 
 /** Single-row writes. `table` is limited to Office Lunch tables. */
-type OlTable = 'ol_settings' | 'ol_meal_types' | 'ol_day_templates' | 'ol_day_meals' | 'ol_day_dishes' | 'ol_date_overrides' | 'ol_date_meal_status' | 'ol_delivery_zones' | 'ol_delivery_postcodes' | 'ol_time_windows'
+type OlTable = 'ol_settings' | 'ol_meal_types' | 'ol_day_templates' | 'ol_day_meals' | 'ol_day_dishes' | 'ol_date_overrides' | 'ol_date_meal_status' | 'ol_date_dish_status' | 'ol_delivery_zones' | 'ol_delivery_postcodes' | 'ol_time_windows'
 
 export async function olInsert<T>(table: OlTable, row: Record<string, unknown>): Promise<T> {
   return check(await supabase.from(table).insert(row).select().single()) as T
@@ -166,3 +179,30 @@ export async function loadSales(from: string, to: string): Promise<SalesOrder[]>
 
 // ---------- Checkout (office-lunch server function) ----------
 export const officeLunchCall = <T,>(body: Record<string, unknown>) => callFunction<T>('office-lunch', body, true)
+
+// ---------------- Menu catalogue add-on ----------------
+async function olRpc(fn: string, args: Record<string, unknown>): Promise<void> {
+  const { error } = await supabase.rpc(fn, args)
+  if (error) throw isNotInstalled(error) ? new Error('This needs the menu catalogue database add-on, which hasn\'t been installed yet.') : new Error(friendly(error.message))
+}
+/** Move a menu to a rotation slot (swapping with any menu already there), or out of the rotation (week null). */
+export const moveMenu = (template: string, week: number | null, weekday: number | null) => olRpc('ol_move_menu', { _template: template, _week: week, _weekday: weekday })
+/** Swap the display order of vegetable dish 1 and 2; approvals are kept. */
+export const swapVegetables = (template: string) => olRpc('ol_swap_vegetables', { _template: template })
+
+export interface AuditEntry { id: number; actor_email: string | null; action: string; table_name: string; record_id: string | null; changes: Record<string, unknown> | null; created_at: string }
+export const OL_AUDIT_TABLES = ['ol_settings', 'ol_meal_types', 'ol_day_templates', 'ol_day_meals', 'ol_day_dishes', 'ol_date_overrides', 'ol_date_meal_status', 'ol_date_dish_status', 'ol_delivery_zones', 'ol_time_windows']
+/** Office Lunch changes from the existing admin audit log, newest first. With a menu id, only that menu and its dishes. */
+export async function loadOlHistory(opts: { template?: { id: string; itemIds: string[] }; table?: string; limit?: number } = {}): Promise<AuditEntry[]> {
+  let q = supabase.from('admin_audit_log').select('id, actor_email, action, table_name, record_id, changes, created_at').order('created_at', { ascending: false }).limit(opts.limit ?? 200)
+  if (opts.template) {
+    const ids = [opts.template.id, ...opts.template.itemIds].map((x) => `"${x}"`).join(',')
+    q = q.in('table_name', ['ol_day_templates', 'ol_day_meals', 'ol_day_dishes']).or(`record_id.in.(${ids}),changes->>template_id.eq.${opts.template.id}`)
+  } else q = q.in('table_name', opts.table ? [opts.table] : OL_AUDIT_TABLES)
+  return (check(await q) ?? []) as AuditEntry[]
+}
+/** Side dishes marked unavailable on one date (empty without the add-on). */
+export async function loadDishStatus(date: string): Promise<OlDateDishStatus[]> {
+  const { data, error } = await supabase.from('ol_date_dish_status').select('*').eq('service_date', date).eq('unavailable', true)
+  return error ? [] : (data ?? []) as OlDateDishStatus[]
+}

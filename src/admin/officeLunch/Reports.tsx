@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Download, FlaskConical, Printer, AlertTriangle } from 'lucide-react'
-import { loadDayOrders, loadSales, useOlLoad } from '@/lib/officeLunch/api'
+import { loadDayOrders, loadDishStatus, loadSales, useOlLoad } from '@/lib/officeLunch/api'
 import { addDays, londonToday, mondayOf } from '@/lib/officeLunch/logic'
 import { groupByWindow, kitchenReport, labels, mealsWithNames, ordersCsv, paymentLine, portionLabel, portionTotal, salesSummary, splitOrders, type ReportOrder } from '@/lib/officeLunch/reports'
 import { DISH_ROLE_LABEL, type DishRole } from '@/lib/officeLunch/types'
@@ -91,6 +91,7 @@ export function DailyOrders() {
 export function KitchenSheet() {
   const d = useDay()
   const [tests, setTests] = useState(false)
+  const off = useOlLoad(() => loadDishStatus(d.date), [d.date])
   if (d.notInstalled) return <NotInstalledNotice />
   const s = splitOrders(d.data ?? [])
   const orders = tests ? s.tests.filter((o) => !['cancelled', 'refunded', 'refund_pending'].includes(o.status)) : s.counted
@@ -103,6 +104,10 @@ export function KitchenSheet() {
         <TestToggle on={tests} set={setTests} count={s.tests.length} />
         <button onClick={() => window.print()} className="btn-primary"><Printer className="h-4 w-4" /> Print kitchen sheet</button>
       </DateBar>
+      {(off.data ?? []).length > 0 && (
+        <p className="mb-3 flex items-start gap-2 rounded-xl border-2 border-chilli/40 bg-chilli/10 p-3 text-sm font-semibold text-chilli"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          Marked unavailable today, don't prepare: {(off.data ?? []).map((x) => `${DISH_ROLE_LABEL[x.role]}${x.note ? ` (${x.note})` : ''}`).join(', ')}. Orders placed earlier still list it.</p>
+      )}
       {d.loading && !d.data ? <p className="text-ink/50">Loading…</p> : (
         <div className="space-y-6 print:space-y-0">
           <section className="card p-5 print:shadow-none print:ring-0">

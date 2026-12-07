@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, Circle, Eye, EyeOff, Leaf, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, ArrowUpDown, CheckCircle2, Circle, Copy, Eye, EyeOff, ImagePlus, Leaf, Trash2, Upload } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { loadAllergenNames, loadCostingRecipes, loadMenuItemOptions, olDelete, olInsert, olUpdate } from '@/lib/officeLunch/api'
-import { contentChanged, coreSignedOff, mealPrice, menuReadiness, readinessChecklist, vegSignedOff } from '@/lib/officeLunch/logic'
-import { DISH_ROLE_LABEL, DISH_ROLES, MEAL_TYPE_ORDER, PORTION_UNITS, WEEKDAY_LABEL, type DishRole, type MealTypeCode, type OlDayDish, type OlDayMeal, type OlTemplate, type PortionUnit, type SignOff } from '@/lib/officeLunch/types'
-import { gbp, toPence, toPounds } from '@/lib/format'
+import { loadAllergenNames, loadCostingRecipes, loadMenuItemOptions, olDelete, olInsert, olUpdate, swapVegetables } from '@/lib/officeLunch/api'
+import { addDays, contentChanged, coreSignedOff, deadlineFor, isoWeekday, londonToday, mealPrice, menuReadiness, readinessChecklist, rotationWeek, vegSignedOff } from '@/lib/officeLunch/logic'
+import { DISH_ROLE_LABEL, DISH_ROLES, PORTION_UNITS, WEEKDAY_LABEL, type DishRole, type MealTypeCode, type OlDayDish, type OlDayMeal, type OlSettings, type OlTemplate, type PortionUnit, type PublicDay, type SignOff } from '@/lib/officeLunch/types'
+import { formatDate, gbp, toPence, toPounds } from '@/lib/format'
 import { Field, Toggle, useToast } from '../shared'
 import { useOl } from './OfficeLunchAdmin'
+import { CopyModal, MoveModal } from './Planner'
+import { MenuHistory } from './History'
+import { DayCard } from '@/pages/OfficeLunch'
 
 const photoUrl = (path: string | null) => (path ? supabase.storage.from('menu-images').getPublicUrl(path).data.publicUrl : null)
 
@@ -21,6 +24,7 @@ export default function DayEditor() {
   const dishes = useMemo(() => data.dishes.filter((d) => d.template_id === id), [data.dishes, id])
   const [refs, setRefs] = useState<{ allergens: string[]; menuItems: { id: string; name: string }[]; recipes: { id: string; name: string }[] }>({ allergens: [], menuItems: [], recipes: [] })
   const [userId, setUserId] = useState<string | null>(null)
+  const [modal, setModal] = useState<'copy' | 'move' | null>(null)
   useEffect(() => {
     void Promise.all([loadAllergenNames(), loadMenuItemOptions(), loadCostingRecipes()]).then(([allergens, menuItems, recipes]) => setRefs({ allergens, menuItems, recipes }))
     void supabase.auth.getUser().then(({ data: u }) => setUserId(u.user?.id ?? null))
@@ -32,6 +36,7 @@ export default function DayEditor() {
   const checklist = readinessChecklist(meals, dishes)
 
   async function setPublished(on: boolean) {
+    if (on && !confirm(`Publish "${t!.title}"? Customers will see it on the days it serves once Office Lunch ordering is switched on.`)) return
     try { await olUpdate('ol_day_templates', { id: t!.id }, { is_published: on }); await reload(); toast.ok(on ? 'Published' : 'Unpublished: customers no longer see this menu') } catch (e) { toast.fail(e) }
   }
   async function remove() {
@@ -54,6 +59,8 @@ export default function DayEditor() {
             {t.is_published
               ? <button onClick={() => setPublished(false)} className="btn-outline"><EyeOff className="h-4 w-4" /> Unpublish</button>
               : <button onClick={() => setPublished(true)} disabled={problem !== null} className="btn-primary" title={problem ?? ''}><Eye className="h-4 w-4" /> Publish</button>}
+            <button onClick={() => setModal('copy')} className="btn-outline"><Copy className="h-4 w-4" /> Copy…</button>
+            {data.addon && <button onClick={() => setModal('move')} className="btn-outline"><ArrowLeftRight className="h-4 w-4" /> Move…</button>}
             {!t.is_published && <button onClick={remove} className="btn-ghost text-chilli"><Trash2 className="h-4 w-4" /> Delete draft</button>}
           </div>
         </div>
@@ -66,20 +73,27 @@ export default function DayEditor() {
       <section className="space-y-3">
         <h2 className="font-display text-2xl font-semibold text-emerald-900">Meals</h2>
         <p className="text-sm text-ink/70">Each meal type has its own main dish. Every meal also includes the day's rice, two vegetable dishes and dessert below. Switch a meal type off for this day if it isn't served.</p>
-        {MEAL_TYPE_ORDER.map((code) => {
-          const type = data.mealTypes.find((m) => m.code === code)
-          if (!type) return null
-          const row = meals.find((m) => m.meal_type === code)
-          return <ItemCard key={code} kind="meal" templateId={t.id} mealType={code} label={type.name} defaultPrice={type.default_price_pence} row={row} refs={refs} userId={userId} onSaved={reload} toast={toast} />
+        {[...data.mealTypes].sort((a, b) => a.sort_order - b.sort_order).map((type) => {
+          const row = meals.find((m) => m.meal_type === type.code)
+          return <ItemCard key={type.code} kind="meal" templateId={t.id} mealType={type.code} label={type.name} defaultPrice={type.default_price_pence} row={row} refs={refs} userId={userId} photos={data.addon} published={t.is_published} onSaved={reload} toast={toast} />
         })}
       </section>
 
       <section className="space-y-3">
-        <h2 className="font-display text-2xl font-semibold text-emerald-900">Rice, vegetables and dessert</h2>
-        {DISH_ROLES.map((role) => <ItemCard key={role} kind="dish" templateId={t.id} role={role} label={DISH_ROLE_LABEL[role]} row={dishes.find((d) => d.role === role)} refs={refs} userId={userId} onSaved={reload} toast={toast} />)}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-2xl font-semibold text-emerald-900">Rice, vegetables and dessert</h2>
+          {data.addon && dishes.some((d) => d.role === 'vegetable_1') && dishes.some((d) => d.role === 'vegetable_2') && (
+            <button onClick={async () => { try { await swapVegetables(t.id); await reload(); toast.ok('Vegetable dishes swapped. Approvals kept.') } catch (e) { toast.fail(e) } }} className="btn-outline"><ArrowUpDown className="h-4 w-4" /> Swap vegetable 1 and 2</button>
+          )}
+        </div>
+        <p className="text-sm text-ink/70">These come with every meal this day. To replace a dish, change its name and details and save: its sign-off is cleared so it gets approved again.</p>
+        {DISH_ROLES.map((role) => <ItemCard key={role} kind="dish" templateId={t.id} role={role} label={DISH_ROLE_LABEL[role]} row={dishes.find((d) => d.role === role)} refs={refs} userId={userId} photos={data.addon} published={t.is_published} onSaved={reload} toast={toast} />)}
       </section>
 
       <CustomerPreview t={t} meals={meals} dishes={dishes} />
+      <MenuHistory templateId={t.id} />
+      {modal === 'copy' && <CopyModal src={t} onClose={() => setModal(null)} onDone={async () => { setModal(null); await reload(); toast.ok('Copied as an unpublished draft. Sign-off was not copied.') }} onError={toast.fail} />}
+      {modal === 'move' && <MoveModal src={t} onClose={() => setModal(null)} onDone={async (msg) => { setModal(null); await reload(); toast.ok(msg) }} onError={toast.fail} />}
       {toast.node}
     </div>
   )
@@ -127,7 +141,7 @@ type ItemRow = OlDayMeal | OlDayDish
 
 interface ItemProps {
   kind: 'meal' | 'dish'; templateId: string; label: string; row: ItemRow | undefined; refs: Refs; userId: string | null
-  mealType?: MealTypeCode; role?: DishRole; defaultPrice?: number; onSaved: () => Promise<void>; toast: Toast
+  mealType?: MealTypeCode; role?: DishRole; defaultPrice?: number; photos?: boolean; published?: boolean; onSaved: () => Promise<void>; toast: Toast
 }
 
 function ItemCard(p: ItemProps) {
@@ -165,12 +179,12 @@ function ItemCard(p: ItemProps) {
   async function save() {
     if (!f.name.trim()) return p.toast.fail(new Error('Please enter the dish name.'))
     if (isMeal && f.price.trim() !== '' && toPence(f.price) === null) return p.toast.fail(new Error('Please enter a valid price, or leave it blank for the default.'))
-    if (willReset && !confirm('Changing the dish, portion, recipe, ingredients or allergens clears its sign-off. It will need approving again. Continue?')) return
+    if (willReset && !confirm(`Changing the dish, portion, recipe, ingredients or allergens clears its sign-off. It will need approving again.${p.published ? ' This menu is published, so it will be taken off sale until it is approved again.' : ''} Continue?`)) return
     setBusy(true)
     try {
       if (row) await olUpdate(table, { id: row.id }, patch())
       else await olInsert(table, { ...patch(), template_id: p.templateId, ...(isMeal ? { meal_type: p.mealType } : { role: p.role }) })
-      await p.onSaved(); p.toast.ok(willReset ? 'Saved. Sign-off cleared: please approve again.' : 'Saved')
+      await p.onSaved(); p.toast.ok(willReset ? (p.published ? 'Saved. Sign-off cleared and the menu taken off sale until approved again.' : 'Saved. Sign-off cleared: please approve again.') : 'Saved')
     } catch (e) { p.toast.fail(e) }
     setBusy(false)
   }
@@ -232,6 +246,7 @@ function ItemCard(p: ItemProps) {
           <p className="mt-1 text-xs text-ink/55">From your existing allergen list (Allergens &amp; Ingredients). Leave all unselected only if the dish contains none.</p>
         </div>
       </div>
+      {row && p.photos && <ItemPhoto table={table} row={row} label={p.label} onSaved={p.onSaved} toast={p.toast} />}
       {willReset && <p className="text-sm text-gold-600">Saving these changes will clear this dish's sign-off.</p>}
       <div className="flex flex-wrap gap-2">
         <button onClick={save} disabled={busy} className="btn-primary">{row ? 'Save changes' : `Add ${p.label.toLowerCase()}`}</button>
@@ -274,28 +289,65 @@ function Tick({ label, checked, disabled, onChange }: { label: string; checked: 
   )
 }
 
+/** A photo for one meal or dish. Saved straight away; changing a photo never clears approval. */
+function ItemPhoto({ table, row, onSaved, toast }: { table: 'ol_day_meals' | 'ol_day_dishes'; row: ItemRow; label?: string; onSaved: () => Promise<void>; toast: Toast }) {
+  const [busy, setBusy] = useState(false)
+  const url = photoUrl(row.photo_path ?? null)
+  async function set(path: string | null) {
+    setBusy(true)
+    try { await olUpdate(table, { id: row.id }, { photo_path: path }); await onSaved(); toast.ok(path ? 'Photo saved' : 'Photo removed') } catch (e) { toast.fail(e) }
+    setBusy(false)
+  }
+  async function upload(file: File) {
+    const ext = (file.name.split('.').pop() ?? 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '')
+    const path = `office-lunch/${row.id}-${Date.now()}.${ext}`
+    const { error } = await supabase.storage.from('menu-images').upload(path, file, { cacheControl: '31536000', upsert: false })
+    if (error) return toast.fail(error)
+    await set(path)
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white p-3 ring-1 ring-emerald-900/10">
+      <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-lg bg-cream-200 text-ink/40">{url ? <img src={url} alt="" className="h-full w-full object-cover" /> : <ImagePlus className="h-5 w-5" />}</div>
+      <div className="text-sm"><p className="font-medium">Photo (optional)</p><p className="text-xs text-ink/55">Shown to customers. Changing it doesn't affect approval.</p></div>
+      <label className={`btn-outline cursor-pointer ${busy ? 'pointer-events-none opacity-50' : ''}`}><Upload className="h-4 w-4" /> {url ? 'Replace' : 'Upload'}<input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></label>
+      {url && <button onClick={() => set(null)} disabled={busy} className="btn-ghost text-sm">Remove</button>}
+    </div>
+  )
+}
+
+/** The next date this menu would be served (for the preview's date and deadline). */
+function nextServiceDate(t: OlTemplate, settings: OlSettings): string {
+  let d = londonToday()
+  for (let i = 0; i < 60; i++, d = addDays(d, 1)) {
+    if (isoWeekday(d) > 5) continue
+    if (t.kind === 'special') return d
+    if (isoWeekday(d) === t.weekday && (!settings.rotation_start_monday || rotationWeek(d, settings.rotation_start_monday) === t.week)) return d
+  }
+  return londonToday()
+}
+
+/** Exactly the customer's day card, built from this menu as it stands now (drafts included). */
 function CustomerPreview({ t, meals, dishes }: { t: OlTemplate; meals: OlDayMeal[]; dishes: OlDayDish[] }) {
   const { data } = useOl()
-  const url = photoUrl(t.photo_path)
+  const date = nextServiceDate(t, data.settings)
+  const day: PublicDay = {
+    date, status: 'open', deadline: deadlineFor(date, data.settings.deadline_time).toISOString(), rotation_week: t.week,
+    menu: {
+      title: t.title, description: t.description, photo_path: t.photo_path,
+      meals: [...data.mealTypes].filter((m) => m.is_active).sort((a, b) => a.sort_order - b.sort_order).flatMap((type) => {
+        const m = meals.find((x) => x.meal_type === type.code && x.is_offered)
+        return m ? [{ meal_type: type.code, name: type.name, main_dish: m.main_dish_name, description: m.description, price_pence: mealPrice(m, type), allergens: m.allergens,
+          halal_note: data.settings.halal_wording_enabled ? type.halal_note : null, sold_out: false, photo_path: m.photo_path ?? null }] : []
+      }),
+      dishes: DISH_ROLES.flatMap((r) => { const d = dishes.find((x) => x.role === r); return d ? [{ role: r, name: d.name, allergens: d.allergens, photo_path: d.photo_path ?? null }] : [] }),
+    },
+  }
   return (
     <section className="space-y-2">
       <h2 className="font-display text-2xl font-semibold text-emerald-900">Preview as customer</h2>
-      <div className="card max-w-md overflow-hidden">
-        {url && <img src={url} alt="" className="aspect-[4/3] w-full object-cover" />}
-        <div className="space-y-3 p-4">
-          <p className="font-display text-xl font-semibold text-emerald-900">{t.title}</p>
-          {t.description && <p className="text-sm text-ink/70">{t.description}</p>}
-          <ul className="space-y-1 text-sm">
-            {MEAL_TYPE_ORDER.map((c) => meals.find((m) => m.meal_type === c && m.is_offered)).filter(Boolean).map((m) => {
-              const type = data.mealTypes.find((x) => x.code === m!.meal_type)!
-              return <li key={m!.id} className="flex justify-between gap-2"><span><strong>{type.name}</strong> · {m!.main_dish_name}</span><span>{gbp(mealPrice(m!, type))}</span></li>
-            })}
-          </ul>
-          {dishes.length > 0 && <p className="text-sm text-ink/70">Every meal comes with {DISH_ROLES.map((r) => dishes.find((d) => d.role === r)?.name).filter(Boolean).join(', ')}.</p>}
-          <p className="text-xs text-ink/55">Allergens: {[...new Set([...meals.filter((m) => m.is_offered).flatMap((m) => m.allergens), ...dishes.flatMap((d) => d.allergens)])].join(', ') || 'none entered yet'}</p>
-          {!t.is_published && <p className="chip bg-cream-200">Unpublished: only you can see this</p>}
-        </div>
-      </div>
+      <p className="text-sm text-ink/70">This is the customer's card exactly, shown for {formatDate(date)}{t.kind === 'rotation' ? ` (the next Week ${t.week} ${WEEKDAY_LABEL[t.weekday ?? 0]})` : ''}. Customers only see it once it is published and ordering is open; sold-out and closed days are set in Calendar &amp; Overrides.</p>
+      {!t.is_published && <p className="chip bg-cream-200">Unpublished draft: only administrators can see this preview</p>}
+      <div className="grid max-w-md"><DayCard day={day} preview /></div>
     </section>
   )
 }

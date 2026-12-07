@@ -16,6 +16,7 @@ const CollectionSettings = lazy(() => import('./Settings').then((m) => ({ defaul
 const DailyOrders = lazy(() => import('./Reports').then((m) => ({ default: m.DailyOrders })))
 const KitchenSheet = lazy(() => import('./Reports').then((m) => ({ default: m.KitchenSheet })))
 const PackingLabels = lazy(() => import('./Reports').then((m) => ({ default: m.PackingLabels })))
+const OfficeLunchHistory = lazy(() => import('./History'))
 const OfficeLunchSales = lazy(() => import('./Reports').then((m) => ({ default: m.OfficeLunchSales })))
 
 interface Ctx { data: AdminData; reload: () => Promise<void> }
@@ -38,6 +39,7 @@ const TABS = [
   { to: '/admin/office-lunch/kitchen', label: 'Kitchen Sheet' },
   { to: '/admin/office-lunch/labels', label: 'Labels' },
   { to: '/admin/office-lunch/sales', label: 'Sales' },
+  { to: '/admin/office-lunch/history', label: 'History' },
 ]
 
 export function OlSubNav() {
@@ -103,6 +105,7 @@ export default function OfficeLunchAdmin() {
                 <Route path="kitchen" element={<KitchenSheet />} />
                 <Route path="labels" element={<PackingLabels />} />
                 <Route path="sales" element={<OfficeLunchSales />} />
+                <Route path="history" element={<OfficeLunchHistory />} />
               </Routes>
             </Section>
           </OlContext.Provider>

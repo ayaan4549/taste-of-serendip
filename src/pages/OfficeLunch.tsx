@@ -113,12 +113,17 @@ function OfficeLunchMenu({ days, preview, settings }: { days: PublicDay[]; previ
   )
 }
 
-function DayCard({ day }: { day: PublicDay }) {
+const imageUrl = (path: string | null | undefined) => (path ? supabase.storage.from('menu-images').getPublicUrl(path).data.publicUrl : null)
+
+/** One day's card. `preview` (admin "Preview as customer") shows exactly the same card with ordering controls inert. */
+export function DayCard({ day, preview = false }: { day: PublicDay; preview?: boolean }) {
   const basket = useOlBasket()
   const open = day.status === 'open'
-  const photo = day.menu?.photo_path ? supabase.storage.from('menu-images').getPublicUrl(day.menu.photo_path).data.publicUrl : null
+  const photo = imageUrl(day.menu?.photo_path)
   const sides = day.menu ? DISH_ROLES.map((r) => day.menu!.dishes.find((d) => d.role === r)).filter(Boolean) : []
-  const allergens = day.menu ? [...new Set([...day.menu.meals.flatMap((m) => m.allergens), ...day.menu.dishes.flatMap((d) => d.allergens)])] : []
+  const available = sides.filter((d) => !d!.unavailable)
+  const missing = sides.filter((d) => d!.unavailable)
+  const allergens = day.menu ? [...new Set([...day.menu.meals.flatMap((m) => m.allergens), ...available.flatMap((d) => d!.allergens)])] : []
   return (
     <article className={`card flex flex-col overflow-hidden ${open ? '' : 'opacity-75'} ${day.menu ? '' : 'self-start'}`}>
       {photo && <img src={photo} alt="" className="aspect-[16/9] w-full object-cover" loading="lazy" />}
@@ -130,24 +135,26 @@ function DayCard({ day }: { day: PublicDay }) {
         {day.menu?.description && <p className="text-sm text-ink/70">{day.menu.description}</p>}
         {day.menu && (
           <ul className="space-y-3">
-            {day.menu.meals.map((m) => <MealRow key={m.meal_type} date={day.date} meal={m} canOrder={open} qty={basket.days[day.date]?.[m.meal_type]?.quantity ?? 0} names={basket.days[day.date]?.[m.meal_type]?.names ?? []} />)}
+            {day.menu.meals.map((m) => <MealRow key={m.meal_type} date={day.date} meal={m} canOrder={open && !preview} preview={preview && open} qty={preview ? 0 : basket.days[day.date]?.[m.meal_type]?.quantity ?? 0} names={preview ? [] : basket.days[day.date]?.[m.meal_type]?.names ?? []} />)}
           </ul>
         )}
-        {sides.length > 0 && <p className="text-sm text-ink/70">Every meal comes with {sides.map((s) => s!.name).join(', ')}.</p>}
+        {available.length > 0 && <p className="text-sm text-ink/70">Every meal comes with {available.map((s) => s!.name).join(', ')}.</p>}
+        {missing.length > 0 && <p className="rounded-lg bg-gold-500/15 px-2 py-1 text-xs">{missing.map((s) => `${s!.name} isn't available this day${s!.note ? ` (${s!.note})` : ''}.`).join(' ')}</p>}
         {day.menu && <p className="mt-auto text-xs text-ink/55">Allergens: {allergens.length ? allergens.join(', ') : 'none listed'}. Please tell us about any allergy before ordering.</p>}
       </div>
     </article>
   )
 }
 
-function MealRow({ date, meal, canOrder, qty, names }: { date: string; meal: PublicMeal; canOrder: boolean; qty: number; names: string[] }) {
+function MealRow({ date, meal, canOrder, preview = false, qty, names }: { date: string; meal: PublicMeal; canOrder: boolean; preview?: boolean; qty: number; names: string[] }) {
   const { setQuantity, setName } = useOlBasket()
   const can = canOrder && !meal.sold_out
   const set = (q: number) => setQuantity(date, meal.meal_type, meal.name, meal.price_pence, q)
   return (
     <li className="rounded-xl bg-white p-3 ring-1 ring-emerald-900/10">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        {meal.photo_path && <img src={imageUrl(meal.photo_path)!} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" loading="lazy" />}
+        <div className="min-w-0 flex-1">
           <p className="font-semibold">{meal.name} <span className="font-normal text-ink/70">· {meal.main_dish}</span></p>
           {meal.description && <p className="text-xs text-ink/60">{meal.description}</p>}
           {meal.halal_note && <p className="text-xs text-emerald-800">{meal.halal_note}</p>}
@@ -155,7 +162,9 @@ function MealRow({ date, meal, canOrder, qty, names }: { date: string; meal: Pub
         </div>
         <div className="shrink-0 text-right">
           <p className="font-semibold">{gbp(meal.price_pence)}</p>
-          {meal.sold_out ? <p className="text-xs font-semibold text-chilli">Sold out</p> : can && (
+          {meal.sold_out ? <p className="text-xs font-semibold text-chilli">Sold out</p> : preview ? (
+            <div className="mt-1 flex items-center gap-1 opacity-60" aria-hidden><span className="rounded-full p-1.5 ring-1 ring-emerald-900/20"><Minus className="h-3.5 w-3.5" /></span><span className="w-10 rounded-lg border border-emerald-900/15 py-1 text-center text-sm">0</span><span className="rounded-full p-1.5 ring-1 ring-emerald-900/20"><Plus className="h-3.5 w-3.5" /></span></div>
+          ) : can && (
             <div className="mt-1 flex items-center gap-1">
               <button onClick={() => set(qty - 1)} disabled={qty === 0} className="rounded-full p-1.5 ring-1 ring-emerald-900/20 disabled:opacity-30" aria-label={`Fewer ${meal.name}`}><Minus className="h-3.5 w-3.5" /></button>
               <input className="w-10 rounded-lg border border-emerald-900/15 py-1 text-center text-sm" inputMode="numeric" value={qty} onChange={(e) => set(Number(e.target.value.replace(/\D/g, '')) || 0)} aria-label={`${meal.name} quantity`} />

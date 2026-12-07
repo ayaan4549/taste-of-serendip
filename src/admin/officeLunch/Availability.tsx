@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Ban, Shuffle, Clock } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { loadCalendar, olDelete, olUpsert, useOlLoad } from '@/lib/officeLunch/api'
 import { addDays, deadlineFor, formatDeadline, londonTime, londonToday, mondayOf, rotationWeek } from '@/lib/officeLunch/logic'
-import { MEAL_TYPE_ORDER, WEEKDAY_LABEL, type MealTypeCode, type OlDateMealStatus, type OlDateOverride } from '@/lib/officeLunch/types'
+import { DISH_ROLE_LABEL, DISH_ROLES, MEAL_TYPE_ORDER, WEEKDAY_LABEL, type DishRole, type MealTypeCode, type OlDateDishStatus, type OlDateMealStatus, type OlDateOverride, type OlTemplate } from '@/lib/officeLunch/types'
 import { formatDate } from '@/lib/format'
 import { Field, Modal, Toggle, useToast } from '../shared'
 import { useOl } from './OfficeLunchAdmin'
@@ -69,6 +69,7 @@ export default function Availability() {
                             {ov?.custom_deadline && <span className="chip bg-gold-500/20"><Clock className="mr-1 h-3 w-3" />Own deadline</span>}
                             {ov?.capacity_meals !== null && ov?.capacity_meals !== undefined && <span className="chip bg-gold-500/20">Cap {ov.capacity_meals}</span>}
                             {st.filter((x) => x.sold_out).map((x) => <span key={x.meal_type} className="chip bg-chilli/10 text-chilli">{data.mealTypes.find((m) => m.code === x.meal_type)?.name} sold out</span>)}
+                            {(cal.data?.dishStatus ?? []).filter((x) => x.service_date === d && x.unavailable).map((x) => <span key={x.role} className="chip bg-chilli/10 text-chilli">{DISH_ROLE_LABEL[x.role]} unavailable</span>)}
                             {st.filter((x) => !x.sold_out && x.max_quantity !== null).map((x) => <span key={x.meal_type} className="chip bg-cream-200">{data.mealTypes.find((m) => m.code === x.meal_type)?.name} max {x.max_quantity}</span>)}
                           </span>
                         </button>
@@ -82,7 +83,8 @@ export default function Availability() {
         </div>
       )}
       {editing && cal.data && (
-        <DateModal date={editing} override={cal.data.overrides.find((o) => o.service_date === editing)} status={cal.data.status.filter((x) => x.service_date === editing)}
+        <DateModal date={editing} override={cal.data.overrides.find((o) => o.service_date === editing)} status={cal.data.status.filter((x) => x.service_date === editing)} dishStatus={cal.data.dishStatus.filter((x) => x.service_date === editing)} addon={cal.data.addon}
+          template={templateFor(editing, cal.data.overrides.find((o) => o.service_date === editing))}
           closure={closures.find((c) => c.closure_date === editing)} onClose={() => setEditing(null)}
           onSaved={async (msg) => { setEditing(null); await cal.reload(); toast.ok(msg) }} onError={toast.fail} />
       )}
@@ -91,8 +93,8 @@ export default function Availability() {
   )
 }
 
-function DateModal({ date, override, status, closure, onClose, onSaved, onError }: {
-  date: string; override?: OlDateOverride; status: OlDateMealStatus[]; closure?: { reason: string | null }
+function DateModal({ date, override, status, dishStatus, addon, template, closure, onClose, onSaved, onError }: {
+  date: string; override?: OlDateOverride; status: OlDateMealStatus[]; dishStatus: OlDateDishStatus[]; addon: boolean; template?: OlTemplate; closure?: { reason: string | null }
   onClose: () => void; onSaved: (msg: string) => void; onError: (e: unknown) => void
 }) {
   const { data } = useOl()
@@ -108,6 +110,12 @@ function DateModal({ date, override, status, closure, onClose, onSaved, onError 
     for (const c of MEAL_TYPE_ORDER) { const x = status.find((y) => y.meal_type === c); o[c] = { sold_out: x?.sold_out ?? false, max: x?.max_quantity?.toString() ?? '' } }
     return o
   })
+  const [sides, setSides] = useState<Record<DishRole, { off: boolean; note: string }>>(() => {
+    const o = {} as Record<DishRole, { off: boolean; note: string }>
+    for (const r of DISH_ROLES) { const x = dishStatus.find((y) => y.role === r); o[r] = { off: x?.unavailable ?? false, note: x?.note ?? '' } }
+    return o
+  })
+  const dishName = (r: DishRole) => data.dishes.find((d) => d.template_id === (swap || template?.id) && d.role === r)?.name
   const [busy, setBusy] = useState(false)
 
   async function save() {
@@ -126,6 +134,11 @@ function DateModal({ date, override, status, closure, onClose, onSaved, onError 
         if (m.sold_out || max !== null) await olUpsert('ol_date_meal_status', { service_date: date, meal_type: c, sold_out: m.sold_out, max_quantity: max }, 'service_date,meal_type')
         else if (existing) await olDelete('ol_date_meal_status', { service_date: date, meal_type: c })
       }
+      if (addon) for (const r of DISH_ROLES) {
+        const x = sides[r]; const existing = dishStatus.find((y) => y.role === r)
+        if (x.off) await olUpsert('ol_date_dish_status', { service_date: date, role: r, unavailable: true, note: x.note.trim() || null }, 'service_date,role')
+        else if (existing) await olDelete('ol_date_dish_status', { service_date: date, role: r })
+      }
       onSaved(`${formatDate(date)} saved`)
     } catch (e) { onError(e) }
     setBusy(false)
@@ -135,6 +148,7 @@ function DateModal({ date, override, status, closure, onClose, onSaved, onError 
     try {
       if (override) await olDelete('ol_date_overrides', { service_date: date })
       for (const x of status) await olDelete('ol_date_meal_status', { service_date: date, meal_type: x.meal_type })
+      for (const x of dishStatus) await olDelete('ol_date_dish_status', { service_date: date, role: x.role })
       onSaved(`${formatDate(date)} returned to the normal rotation`)
     } catch (e) { onError(e) }
     setBusy(false)
@@ -162,9 +176,8 @@ function DateModal({ date, override, status, closure, onClose, onSaved, onError 
           <div>
             <p className="label">Meals on this date</p>
             <div className="grid gap-2 sm:grid-cols-2">
-              {MEAL_TYPE_ORDER.map((c) => {
-                const type = data.mealTypes.find((m) => m.code === c)
-                if (!type) return null
+              {[...data.mealTypes].sort((a, b) => a.sort_order - b.sort_order).map((type) => {
+                const c = type.code
                 return (
                   <div key={c} className="rounded-xl bg-white p-3 ring-1 ring-emerald-900/10">
                     <Toggle checked={meals[c].sold_out} onChange={(v) => setMeals({ ...meals, [c]: { ...meals[c], sold_out: v } })} label={`${type.name} sold out`} />
@@ -175,8 +188,22 @@ function DateModal({ date, override, status, closure, onClose, onSaved, onError 
             </div>
           </div>
         )}
+        {!closed && addon && (
+          <div>
+            <p className="label">Rice, vegetables and dessert on this date</p>
+            <p className="mb-2 text-xs text-ink/60">If one dish runs out, mark it unavailable: meals are still sold, and customers see that it isn't available that day. To swap in a different dish instead, copy the menu to a special menu, change the dish, and choose it above.</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {DISH_ROLES.map((r) => (
+                <div key={r} className="rounded-xl bg-white p-3 ring-1 ring-emerald-900/10">
+                  <Toggle checked={sides[r].off} onChange={(v) => setSides({ ...sides, [r]: { ...sides[r], off: v } })} label={`${DISH_ROLE_LABEL[r]}${dishName(r) ? ` (${dishName(r)})` : ''} unavailable`} />
+                  {sides[r].off && <Field label="Note for customers (optional)"><input className="input" value={sides[r].note} onChange={(e) => setSides({ ...sides, [r]: { ...sides[r], note: e.target.value } })} maxLength={200} placeholder="For example: back tomorrow" /></Field>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="flex flex-wrap justify-between gap-2">
-          <button onClick={reset} disabled={busy || (!override && status.length === 0)} className="btn-ghost">Return to normal rotation</button>
+          <button onClick={reset} disabled={busy || (!override && status.length === 0 && dishStatus.length === 0)} className="btn-ghost">Return to normal rotation</button>
           <div className="flex gap-2"><button onClick={onClose} className="btn-ghost">Cancel</button><button onClick={save} disabled={busy} className="btn-primary">Save</button></div>
         </div>
       </div>

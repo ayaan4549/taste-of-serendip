@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Copy, Plus, CheckCircle2, CircleDashed } from 'lucide-react'
-import { olInsert } from '@/lib/officeLunch/api'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowLeftRight, Copy, Plus, CheckCircle2, CircleDashed } from 'lucide-react'
+import { moveMenu, olInsert } from '@/lib/officeLunch/api'
 import { menuReadiness } from '@/lib/officeLunch/logic'
 import { WEEKDAY_LABEL, type OlDayDish, type OlDayMeal, type OlTemplate } from '@/lib/officeLunch/types'
 import { Field, Modal, useToast } from '../shared'
@@ -29,6 +29,8 @@ export default function Planner() {
   const [creating, setCreating] = useState<{ week: number | null; weekday: number | null; kind: 'rotation' | 'special' } | null>(null)
   const [copying, setCopying] = useState<OlTemplate | null>(null)
   const [weekCopy, setWeekCopy] = useState<number | null>(null)
+  const [moving, setMoving] = useState<OlTemplate | null>(null)
+  const navigate = useNavigate()
   const rotation = data.templates.filter((t) => t.kind === 'rotation')
   const specials = data.templates.filter((t) => t.kind === 'special')
   const at = (w: number, d: number) => rotation.find((t) => t.week === w && t.weekday === d)
@@ -55,7 +57,7 @@ export default function Planner() {
                       </button>
                     </td>
                   )
-                  return <td key={d} className="align-top"><MenuCell t={t} onCopy={() => setCopying(t)} /></td>
+                  return <td key={d} className="align-top"><MenuCell t={t} onCopy={() => setCopying(t)} onMove={data.addon ? () => setMoving(t) : undefined} /></td>
                 })}
               </tr>
             ))}
@@ -69,11 +71,12 @@ export default function Planner() {
           <button onClick={() => setCreating({ week: null, weekday: null, kind: 'special' })} className="btn-outline"><Plus className="h-4 w-4" /> New special menu</button>
         </div>
         {specials.length === 0 ? <p className="text-sm text-ink/50">None yet.</p> : (
-          <div className="grid gap-3 sm:grid-cols-3">{specials.map((t) => <MenuCell key={t.id} t={t} onCopy={() => setCopying(t)} />)}</div>
+          <div className="grid gap-3 sm:grid-cols-3">{specials.map((t) => <MenuCell key={t.id} t={t} onCopy={() => setCopying(t)} onMove={data.addon ? () => setMoving(t) : undefined} />)}</div>
         )}
       </div>
 
-      {creating && <CreateModal target={creating} onClose={() => setCreating(null)} onDone={async () => { setCreating(null); await reload(); toast.ok('Draft menu created') }} onError={toast.fail} />}
+      {creating && <CreateModal target={creating} onClose={() => setCreating(null)} onDone={async (id) => { setCreating(null); await reload(); navigate(`/admin/office-lunch/day/${id}`) }} onError={toast.fail} />}
+      {moving && <MoveModal src={moving} onClose={() => setMoving(null)} onDone={async (msg) => { setMoving(null); await reload(); toast.ok(msg) }} onError={toast.fail} />}
       {copying && <CopyModal src={copying} onClose={() => setCopying(null)} onDone={async () => { setCopying(null); await reload(); toast.ok('Copied as an unpublished draft. Sign-off was not copied.') }} onError={toast.fail} />}
       {weekCopy && <CopyWeekModal week={weekCopy} onClose={() => setWeekCopy(null)} onDone={async (n) => { setWeekCopy(null); await reload(); toast.ok(`${n} menu(s) copied as unpublished drafts`) }} onError={toast.fail} />}
       {toast.node}
@@ -81,7 +84,7 @@ export default function Planner() {
   )
 }
 
-function MenuCell({ t, onCopy }: { t: OlTemplate; onCopy: () => void }) {
+function MenuCell({ t, onCopy, onMove }: { t: OlTemplate; onCopy: () => void; onMove?: () => void }) {
   const { data } = useOl()
   const meals = data.meals.filter((m) => m.template_id === t.id)
   const dishes = data.dishes.filter((d) => d.template_id === t.id)
@@ -94,19 +97,22 @@ function MenuCell({ t, onCopy }: { t: OlTemplate; onCopy: () => void }) {
         {t.is_published
           ? <span className="chip bg-emerald-800 text-cream-50"><CheckCircle2 className="mr-1 h-3 w-3" />Published</span>
           : <span className="chip bg-cream-200 text-ink/70" title={problem ?? 'Ready to publish'}><CircleDashed className="mr-1 h-3 w-3" />{problem ? 'Draft' : 'Ready to publish'}</span>}
-        <button onClick={onCopy} className="text-ink/50 hover:text-emerald-800" aria-label={`Copy ${t.title}`} title="Copy to another day"><Copy className="h-4 w-4" /></button>
+        <span className="flex gap-2">
+          {onMove && <button onClick={onMove} className="text-ink/50 hover:text-emerald-800" aria-label={`Move ${t.title}`} title="Move to another day"><ArrowLeftRight className="h-4 w-4" /></button>}
+          <button onClick={onCopy} className="text-ink/50 hover:text-emerald-800" aria-label={`Copy ${t.title}`} title="Copy to another day"><Copy className="h-4 w-4" /></button>
+        </span>
       </div>
     </div>
   )
 }
 
-function CreateModal({ target, onClose, onDone, onError }: { target: { week: number | null; weekday: number | null; kind: 'rotation' | 'special' }; onClose: () => void; onDone: () => void; onError: (e: unknown) => void }) {
+function CreateModal({ target, onClose, onDone, onError }: { target: { week: number | null; weekday: number | null; kind: 'rotation' | 'special' }; onClose: () => void; onDone: (id: string) => void; onError: (e: unknown) => void }) {
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
   async function save() {
     if (!title.trim()) return
     setBusy(true)
-    try { await olInsert('ol_day_templates', { kind: target.kind, week: target.week, weekday: target.weekday, title: title.trim(), is_published: false }); onDone() } catch (e) { onError(e) }
+    try { const t = await olInsert<OlTemplate>('ol_day_templates', { kind: target.kind, week: target.week, weekday: target.weekday, title: title.trim(), is_published: false }); onDone(t.id) } catch (e) { onError(e) }
     setBusy(false)
   }
   return (
@@ -114,13 +120,13 @@ function CreateModal({ target, onClose, onDone, onError }: { target: { week: num
       <div className="space-y-4">
         <Field label="Menu title" hint="Your own name for this day's menu, shown to customers. Dishes are added next."><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={120} /></Field>
         <p className="text-sm text-ink/60">The menu is created as an unpublished draft.</p>
-        <div className="flex justify-end gap-2"><button onClick={onClose} className="btn-ghost">Cancel</button><button onClick={save} disabled={busy || !title.trim()} className="btn-primary">Create draft</button></div>
+        <div className="flex justify-end gap-2"><button onClick={onClose} className="btn-ghost">Cancel</button><button onClick={save} disabled={busy || !title.trim()} className="btn-primary">Create draft and add dishes</button></div>
       </div>
     </Modal>
   )
 }
 
-function CopyModal({ src, onClose, onDone, onError }: { src: OlTemplate; onClose: () => void; onDone: () => void; onError: (e: unknown) => void }) {
+export function CopyModal({ src, onClose, onDone, onError }: { src: OlTemplate; onClose: () => void; onDone: () => void; onError: (e: unknown) => void }) {
   const { data } = useOl()
   const free: { week: number; weekday: number }[] = []
   for (const w of [1, 2, 3, 4]) for (const d of [1, 2, 3, 4, 5]) if (!data.templates.some((t) => t.kind === 'rotation' && t.week === w && t.weekday === d)) free.push({ week: w, weekday: d })
@@ -174,6 +180,42 @@ function CopyWeekModal({ week, onClose, onDone, onError }: { week: number; onClo
         <Field label="Into week"><select className="input" value={to} onChange={(e) => setTo(Number(e.target.value))}>{[1, 2, 3, 4].filter((w) => w !== week).map((w) => <option key={w} value={w}>Week {w}</option>)}</select></Field>
         <p className="text-sm text-ink/70">{source.length === 0 ? `Week ${week} has no menus to copy.` : `${source.length - blocked.length} menu(s) will be copied as unpublished drafts.`}{blocked.length > 0 && ` ${blocked.length} day(s) already have a menu in Week ${to} and are skipped; nothing is overwritten.`}</p>
         <div className="flex justify-end gap-2"><button onClick={onClose} className="btn-ghost">Cancel</button><button onClick={save} disabled={busy || source.length === blocked.length} className="btn-primary">Copy</button></div>
+      </div>
+    </Modal>
+  )
+}
+
+/** Move a menu to another rotation day (swapping with the menu there), or out of the rotation. Drafts only. */
+export function MoveModal({ src, onClose, onDone, onError }: { src: OlTemplate; onClose: () => void; onDone: (msg: string) => void; onError: (e: unknown) => void }) {
+  const { data } = useOl()
+  const slots: { key: string; week: number; weekday: number; other?: OlTemplate }[] = []
+  for (const w of [1, 2, 3, 4]) for (const d of [1, 2, 3, 4, 5]) {
+    if (src.kind === 'rotation' && src.week === w && src.weekday === d) continue
+    slots.push({ key: `${w}-${d}`, week: w, weekday: d, other: data.templates.find((t) => t.kind === 'rotation' && t.week === w && t.weekday === d) })
+  }
+  const [target, setTarget] = useState(slots.find((x) => !x.other)?.key ?? slots[0]?.key ?? 'out')
+  const [busy, setBusy] = useState(false)
+  const chosen = slots.find((x) => x.key === target)
+  const blocked = src.is_published || !!chosen?.other?.is_published
+  async function save() {
+    setBusy(true)
+    try {
+      if (target === 'out') { await moveMenu(src.id, null, null); onDone(`"${src.title}" moved to the one-off special menus`) }
+      else { await moveMenu(src.id, chosen!.week, chosen!.weekday); onDone(chosen!.other ? `Swapped with "${chosen!.other.title}"` : `Moved to Week ${chosen!.week} · ${WEEKDAY_LABEL[chosen!.weekday]}`) }
+    } catch (e) { onError(e) }
+    setBusy(false)
+  }
+  return (
+    <Modal title={`Move "${src.title}"`} onClose={onClose}>
+      <div className="space-y-4">
+        <Field label="Move to" hint="If the day already has a menu, the two swap places (a special menu moved in sends the other one to the specials). Nothing is deleted, and approvals stay as they are.">
+          <select className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
+            {slots.map((x) => <option key={x.key} value={x.key}>Week {x.week} · {WEEKDAY_LABEL[x.weekday]}{x.other ? ` (swap with "${x.other.title}"${x.other.is_published ? ', published' : ''})` : ' (empty)'}</option>)}
+            {src.kind === 'rotation' && <option value="out">Out of the rotation (keep as a one-off special menu)</option>}
+          </select>
+        </Field>
+        {blocked && <p className="text-sm text-chilli">Published menus can't be moved, because customers may already be ordering from them. Unpublish {src.is_published ? 'this menu' : `"${chosen?.other?.title}"`} first.</p>}
+        <div className="flex justify-end gap-2"><button onClick={onClose} className="btn-ghost">Cancel</button><button onClick={save} disabled={busy || blocked} className="btn-primary">Move</button></div>
       </div>
     </Modal>
   )

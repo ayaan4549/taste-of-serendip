@@ -8,7 +8,7 @@ export type WindowKind = 'delivery' | 'collection'
 
 export const MEAL_TYPE_ORDER: MealTypeCode[] = ['vegetarian', 'chicken', 'fish', 'beef']
 export const DISH_ROLES: DishRole[] = ['rice', 'vegetable_1', 'vegetable_2', 'dessert']
-export const DISH_ROLE_LABEL: Record<DishRole, string> = { rice: 'Rice', vegetable_1: 'Vegetable dish 1', vegetable_2: 'Vegetable dish 2', dessert: 'Dessert' }
+export const DISH_ROLE_LABEL: Record<DishRole, string> = { rice: 'Rice or carbohydrate', vegetable_1: 'Vegetable dish 1', vegetable_2: 'Vegetable dish 2', dessert: 'Dessert' }
 export const PORTION_UNITS: { value: PortionUnit; label: string }[] = [
   { value: 'g', label: 'grams (g)' }, { value: 'ml', label: 'millilitres (ml)' }, { value: 'piece', label: 'pieces' }, { value: 'serving', label: 'servings' },
 ]
@@ -87,6 +87,8 @@ export interface OlDayMeal extends SignOff {
   price_pence: number | null
   is_offered: boolean
   costing_recipe_id: string | null
+  /** Needs the menu catalogue add-on; undefined before it is installed. */
+  photo_path?: string | null
 }
 
 export interface OlDayDish extends SignOff {
@@ -101,6 +103,7 @@ export interface OlDayDish extends SignOff {
   ingredients: string | null
   allergens: string[]
   costing_recipe_id: string | null
+  photo_path?: string | null
 }
 
 export interface OlDateOverride {
@@ -112,6 +115,7 @@ export interface OlDateOverride {
   note: string | null
 }
 
+export interface OlDateDishStatus { service_date: string; role: DishRole; unavailable: boolean; note: string | null }
 export interface OlDateMealStatus {
   service_date: string
   meal_type: MealTypeCode
@@ -166,6 +170,7 @@ export interface PublicMeal {
   allergens: string[]
   halal_note: string | null
   sold_out: boolean
+  photo_path?: string | null
 }
 
 export interface PublicDay {
@@ -178,7 +183,7 @@ export interface PublicDay {
     description: string | null
     photo_path: string | null
     meals: PublicMeal[]
-    dishes: { role: DishRole; name: string; allergens: string[] }[]
+    dishes: { role: DishRole; name: string; allergens: string[]; photo_path?: string | null; unavailable?: boolean; note?: string | null }[]
   }
 }
 
